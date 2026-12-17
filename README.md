@@ -274,6 +274,7 @@ mikecast/
 ├── mc_generate.py            # Legacy (--legacy) content generation: HTML + podcast scripts (Step 8); shared prompt helpers
 ├── mc_critic.py              # Post-generation quality critic pass (Step 8b)
 ├── mc_facts.py               # Live officeholder facts (Wikidata → S3 cache → fallback) for prompts + stale-title fixer (Step 8d)
+├── mc_credits.py             # Footer credits: sources + "Powered by" built from the configured models
 ├── mc_audio.py               # TTS audio: ElevenLabs 3-voice + OpenAI fallback (Step 9)
 ├── mc_deliver.py             # Save JSON, manifest, RSS feed, email + Resend newsletter (Step 10)
 ├── mc_dist_state.py          # Per-date distribution state; first-run-of-day send gating

@@ -39,6 +39,7 @@ from crew.context import (
     _safe_url,
 )
 from mc_config import TODAY_DISPLAY
+from mc_credits import FOOTER_CREDITS
 
 logger = logging.getLogger("mikecast.crew.writing")
 
@@ -184,7 +185,7 @@ def _wrap_html_template(briefing_html_sections: str, trending_html: str, picks_h
 
 <div style="text-align:center;padding:20px 0;border-top:1px solid #444;margin-top:36px;">
   <p style="color:#666;font-size:0.85em;">MikeCast Daily Briefing • Generated {TODAY_DISPLAY}<br>
-  Sources: NYT, Hacker News, TechCrunch, Ars Technica, CNBC, Reddit &amp; more &bull; Powered by CrewAI + Claude + GPT-4o</p>
+  {FOOTER_CREDITS}</p>
 </div>
 </body>
 </html>"""
