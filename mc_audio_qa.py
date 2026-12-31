@@ -149,7 +149,13 @@ def _stops_dead(x: np.ndarray) -> bool:
     return len(after) == 0 or before - after[-1] >= 24
 
 
-def check_tail(x: np.ndarray, already_cut: bool = False) -> tuple[str, int]:
+def _ends_in_stop(word: str) -> bool:
+    """Does the word end in p/t/k/b/d/g, whose release is a separate little burst?"""
+    w = re.sub(r"[^a-z]", "", word.lower())
+    return bool(re.search(r"([ptkbdgcxq]|[ptkbdg]e|[ptkbg]es|ts|ks|ps|ds|gs|bs)$", w)) or word[-1:].isdigit()
+
+
+def check_tail(x: np.ndarray, already_cut: bool = False, last_word: str = "") -> tuple[str, int]:
     """
     How the clip ends: ("clean" | "stray" | "cut_off", sample to cut at).
 
@@ -190,7 +196,11 @@ def check_tail(x: np.ndarray, already_cut: bool = False) -> tuple[str, int]:
         held = np.flatnonzero(ev > peak - 6)      # still at full level when it stops
         hum = (peak > -20 and low > 0.6 and len(held) >= 4 and _stops_dead(x)
                and np.flatnonzero(ev > peak - 20)[-1] - held[-1] <= 2)
-        if secs <= _CUT_MAX_SECS and (abrupt or thump or hum):
+        # A tick well after the voice is a consonant release in "list" but a fault in "home".
+        gap = db[max(0, best - 1):best + 1]
+        tick = (last_word and not _ends_in_stop(last_word) and peak > -32
+                and int((ev > peak - 12).sum()) <= 3 and gap.max() < -28)
+        if secs <= _CUT_MAX_SECS and (abrupt or thump or hum or tick):
             return "stray", best * _WIN + _WIN // 2
         if hum:
             return "cut_off", best * _WIN + _WIN // 2
@@ -223,8 +233,9 @@ def cut_last_sound(clip: Clip) -> bool:
 def trim_edges(clip: Clip) -> None:
     """Cut a stray ending, then trim silence so the caller controls the pauses."""
     x = clip.audio
+    last_word = (re.findall(r"[A-Za-z0-9']+", clip.text) or [""])[-1]
     for n in range(2):                            # a thump can follow a stray syllable
-        verdict, cut = check_tail(x, already_cut=n > 0)
+        verdict, cut = check_tail(x, already_cut=n > 0, last_word=last_word)
         if verdict != "stray":
             break
         removed = (len(x) - cut) / SR

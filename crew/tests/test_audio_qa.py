@@ -75,6 +75,14 @@ class TestTail:
         x = np.concatenate([speech(), quiet(0.05), syllable, quiet(0.04)]).astype(np.float32)
         assert qa.check_tail(x)[0] == "clean"
 
+    @pytest.mark.parametrize("word,cut", [("home?", True), ("lottery.", True), ("over.", True),
+                                          ("list?", False), ("weeks.", False), ("that.", False)])
+    def test_tick_is_cut_unless_the_word_ends_in_a_stop(self, word, cut):
+        tick = np.random.default_rng(1).normal(0, 0.06, int(0.012 * SR)).astype(np.float32)
+        c = clip(np.concatenate([speech(), quiet(0.07), tick, quiet(0.05)]), "It ends with " + word)
+        qa.trim_edges(c)
+        assert bool(c.actions) is cut and not c.issues
+
     def test_long_last_syllable_is_rerendered_not_cut(self):
         """'a lot of work here' lost its 'here' when anything after a dip was cut."""
         x = np.concatenate([speech(), tone(0.18)])
