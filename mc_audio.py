@@ -6,16 +6,24 @@ Handles both TTS backends:
   - ElevenLabs TTS (3-voice: MIKE / ELIZABETH / JESSE) — preferred for RSS feed
 
 Both functions return True on success, False on failure, and never raise.
+
+Both go through _produce_episode: render each turn, check it (mc_audio_qa), repair or
+re-render only that turn, space the turns naturally, master, then check the whole file.
 """
 
+import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Callable
 
 import requests
 
@@ -319,33 +327,201 @@ def generate_podcast_audio(script: str, output_path: Path) -> bool:
         from openai import OpenAI
         client = OpenAI()
 
-        chunks = _split_text_for_tts(_tts_normalize(script))
-        audio_segments: list[bytes] = []
+        turns = [("HOST", c, False) for c in _split_text_for_tts(_tts_normalize(script))]
 
-        for i, chunk in enumerate(chunks):
-            logger.info("OpenAI TTS chunk %d/%d (%d chars)…", i + 1, len(chunks), len(chunk))
-            response = client.audio.speech.create(
-                model="tts-1-hd",
-                voice="alloy",
-                input=chunk,
-            )
-            audio_segments.append(response.content)
-            time.sleep(0.5)
+        def render(i: int) -> bytes:
+            return client.audio.speech.create(model="tts-1-hd", voice="alloy", input=turns[i][1]).content
 
-        if not _concat_mp3_segments(audio_segments, output_path):
-            return False
-
-        logger.info(
-            "OpenAI TTS audio saved: %s (%.1f MB)",
-            output_path, output_path.stat().st_size / 1e6,
-        )
-        _normalize_loudness(output_path)
-        _stamp_mp3_duration(output_path)
-        return True
+        return _produce_episode(turns, render, output_path)
 
     except Exception as exc:
         logger.error("OpenAI TTS generation failed: %s", exc)
         return False
+
+
+# ---------------------------------------------------------------------------
+# Render, check, repair, assemble (shared by both TTS backends)
+# ---------------------------------------------------------------------------
+
+_MAX_TAKES = 3                   # renders per turn before it is flagged for a person
+_TTS_WORKERS = 3
+_BEAT_RE = re.compile(r"\s*\[beat\]\s*$", re.I)   # optional script marker: longer pause here
+
+# Report of the most recent episode, read by mikecast_briefing for run metrics.
+LAST_QA_REPORT: dict = {}
+_STATS_LOCK = threading.Lock()
+
+
+def _count(stats: dict, **amounts) -> None:
+    with _STATS_LOCK:
+        for k, v in amounts.items():
+            stats[k] += v
+
+
+def _qa_enabled() -> bool:
+    return os.environ.get("MIKECAST_AUDIO_QA", "1") != "0"
+
+
+def _make_clip(i: int, speaker: str, text: str, render: Callable[[int], bytes], stats: dict,
+               first_blob: bytes | None = None):
+    """
+    Render turn *i* until it passes QA, up to _MAX_TAKES. Returns (clip, raw mp3 bytes)
+    for the best take; whatever is still wrong with it stays in clip.issues.
+    """
+    import mc_audio_qa as qa
+    takes = []
+    for n in range(_MAX_TAKES if _qa_enabled() else 1):
+        if n == 0 and first_blob is not None:
+            blob = first_blob
+            _count(stats, clips_from_cache=1)
+        else:
+            blob = render(i)
+            _count(stats, tts_calls=1, tts_characters=len(text))
+        clip = qa.Clip(i, speaker, text)
+        bad, dur, limit = _tts_duration_suspicious(text, blob)
+        if bad:
+            clip.issues.append(qa.Issue("too_long", "error",
+                                        f"likely hallucinated audio: {dur:.1f}s for {len(text)} chars (max {limit:.1f}s)"))
+        clip.audio = qa.decode(blob)
+        qa.trim_edges(clip)
+        qa.check_signal(clip)
+        qa.shorten_pauses(clip)
+        if _qa_enabled():
+            qa.check_words(clip, qa.transcribe(qa.encode(clip.audio)))
+            _count(stats, stt_seconds=len(clip.audio) / qa.SR)
+        takes.append((clip, blob))
+        qa.same_finding_every_take([c for c, _ in takes])
+        if any(not c.has_error for c, _ in takes):
+            break
+        logger.warning("Audio QA: turn %d [%s] take %d rejected: %s", i + 1, speaker, n + 1,
+                       "; ".join(f"{x.kind} ({x.detail})" for x in clip.issues if x.severity == "error"))
+    clip, blob = min(takes, key=lambda t: t[0].score)
+    clip.takes = len(takes)
+    if any(x.kind == "too_long" for x in clip.issues) and len(text) <= _TTS_DROPPABLE_MAX_CHARS:
+        logger.warning("Audio QA: turn %d [%s] still hallucinated after %d takes — DROPPING this line: %r",
+                       i + 1, speaker, len(takes), text)
+        clip.dropped = True
+    return clip, blob
+
+
+def _produce_episode(turns: list[tuple[str, str, bool]], render: Callable[[int], bytes],
+                     output_path: Path, cache=None) -> bool:
+    """
+    _checked_episode, failing open: if the QA code itself breaks, ship the plain stitched
+    audio rather than no episode. TTS errors still raise.
+    """
+    raw: dict[int, bytes] = {}
+    tts_failed: list[int] = []
+    LAST_QA_REPORT.clear()
+
+    def recording_render(i: int) -> bytes:
+        try:
+            raw[i] = render(i)
+        except Exception:
+            tts_failed.append(i)
+            raise
+        return raw[i]
+
+    try:
+        return _checked_episode(turns, recording_render, output_path, cache)
+    except Exception as exc:
+        if tts_failed:
+            raise
+        logger.error("Audio QA crashed (%s) — shipping the unchecked audio. Listen to this episode.", exc)
+        LAST_QA_REPORT.update({"status": "not_checked", "unresolved_errors": 1, "warnings": 0})
+        blobs = [raw[i] if i in raw else render(i) for i in range(len(turns))]
+        if not _concat_mp3_segments(blobs, output_path):
+            return False
+        _normalize_loudness(output_path)
+        _stamp_mp3_duration(output_path)
+        return True
+
+
+def _checked_episode(turns: list[tuple[str, str, bool]], render: Callable[[int], bytes],
+                     output_path: Path, cache=None) -> bool:
+    """
+    Turn (speaker, text, beat) *turns* into a mastered MP3 plus a <name>_qa.json report.
+    *render(i)* returns MP3 bytes for turn i. *cache*, if given, has get(i)/put(i, blob) and
+    lets a re-render reuse turns that already passed.
+    """
+    import numpy as np
+    import mc_audio_qa as qa
+    started = time.time()
+    stats = {"tts_calls": 0, "tts_characters": 0, "clips_from_cache": 0, "stt_seconds": 0.0}
+
+    def make(i: int, fresh: bool = False):
+        speaker, text, _ = turns[i]
+        logger.info("TTS turn %d/%d [%s] (%d chars)…", i + 1, len(turns), speaker, len(text))
+        clip, blob = _make_clip(i, speaker, text, render, stats,
+                                cache.get(i) if cache and not fresh else None)
+        if cache and not clip.has_error and not clip.dropped:
+            cache.put(i, blob)
+        return clip
+
+    with ThreadPoolExecutor(_TTS_WORKERS) as pool:
+        clips = list(pool.map(make, range(len(turns))))
+    live = [c for c in clips if not c.dropped]
+    if not live:
+        logger.error("TTS produced no usable audio.")
+        return False
+
+    # A turn that doesn't match its speaker's other turns gets one more render.
+    if _qa_enabled():
+        for bad in {c.index for c in qa.check_consistency(live)}:
+            again = make(bad, fresh=True)
+            old = next(c for c in live if c.index == bad)
+            again.takes += old.takes
+            if not again.dropped:
+                trial = [again if c is old else c for c in live]
+                qa.check_consistency(trial)
+                if again.score <= old.score:
+                    live = trial
+                    clips = [again if c is old else c for c in clips]
+        qa.check_consistency(live)
+
+    parts, pos = [np.zeros(int(0.15 * qa.SR), np.float32)], int(0.15 * qa.SR)
+    for c, nxt in zip(live, live[1:] + [None]):
+        c.start = pos / qa.SR
+        c.gap_after = qa.pause_after(c.text, nxt.text, turns[c.index][2]) if nxt else 0.4
+        gap = np.zeros(int(c.gap_after * qa.SR), np.float32)
+        parts += [c.audio, gap]
+        pos += len(c.audio) + len(gap)
+    output_path.write_bytes(qa.encode(np.concatenate(parts)))
+    _normalize_loudness(output_path)
+    _stamp_mp3_duration(output_path)
+    logger.info("Audio saved: %s (%.1f MB, %d turns)", output_path, output_path.stat().st_size / 1e6, len(live))
+
+    try:
+        episode = qa.check_episode(output_path, " ".join(c.text for c in live), live) if _qa_enabled() else {}
+        stats["stt_seconds"] = round(stats["stt_seconds"] + episode.get("duration_secs", 0))
+        stats["stt_cost_usd"] = round(stats["stt_seconds"] / 60 * qa.STT_USD_PER_MIN, 3)
+        stats["extra_tts_calls"] = stats["tts_calls"] + stats["clips_from_cache"] - len(turns)
+        stats["audio_step_secs"] = round(time.time() - started)
+        report = qa.build_report(clips, episode, stats)
+        LAST_QA_REPORT.clear()
+        LAST_QA_REPORT.update(report)
+        _publish_qa_report(qa.save_report(report, output_path))
+        logger.log(logging.WARNING if report["unresolved_errors"] else logging.INFO,
+                   "Audio QA: %s — %d turns, %d trimmed, %d re-rendered, %d unresolved error(s), %d warning(s)",
+                   report["status"].upper(), len(turns), report["turns_trimmed"],
+                   report["turns_regenerated"], report["unresolved_errors"], report["warnings"])
+        for row in report["details"]:
+            for u in row["unresolved"]:
+                if u["severity"] == "error":
+                    logger.warning("Audio QA: REVIEW %s [%s] %s: %s", u.get("time", row["time"]),
+                                   row["speaker"], u["kind"], u["detail"])
+    except Exception as exc:                      # the audio is fine; only the report failed
+        logger.warning("Audio QA: final check or report failed (non-fatal): %s", exc)
+    return True
+
+
+def _publish_qa_report(path: Path) -> None:
+    from mc_config import S3_BUCKET
+    if S3_BUCKET:
+        from mc_utils import s3_upload_text
+        s3_upload_text(S3_BUCKET, f"data/qa/{path.name}", path.read_text(),
+                       content_type="application/json", cache_control="no-cache")
+        logger.info("Audio QA report: s3://%s/data/qa/%s", S3_BUCKET, path.name)
 
 
 # ---------------------------------------------------------------------------
@@ -359,11 +535,11 @@ def generate_podcast_audio(script: str, output_path: Path) -> bool:
 # interjection "End of an era." came back as ~7s of invented babble ("I need to go
 # to work, I need to go to work...") and shipped in the episode. Normal speech is
 # ~0.065 s/char (that day's 663-char segment ran 43s), so a clip much longer than
-# its text allows is a hallucination: retry once, then drop it if it's short.
+# its text allows is a hallucination: re-render it, then drop it if it's short.
 _TTS_MAX_SECS_PER_CHAR = 0.12
 _TTS_DURATION_SLACK_SECS = 2.0
 _TTS_DROPPABLE_MAX_CHARS = 80    # only ever drop throwaway lines, never real content
-_TTS_CONTEXT_CHARS = 300         # previous_text / next_text sent to ElevenLabs
+_TTS_CONTEXT_CHARS = 300         # previous_text sent to ElevenLabs
 
 
 def _mp3_blob_duration_secs(blob: bytes) -> float | None:
@@ -382,17 +558,46 @@ def _tts_duration_suspicious(text: str, blob: bytes) -> tuple[bool, float | None
     return (dur is not None and dur > limit), dur, limit
 
 
+class _S3ClipCache:
+    """Accepted clips by content hash, so re-rendering a special only pays for changed turns."""
+
+    def __init__(self, bucket: str, keys: list[str]):
+        self.bucket, self.keys = bucket, keys
+
+    def get(self, i: int) -> bytes | None:
+        try:
+            from mc_utils import _get_s3
+            return _get_s3().get_object(Bucket=self.bucket, Key=self.keys[i])["Body"].read()
+        except Exception:
+            return None
+
+    def put(self, i: int, blob: bytes) -> None:
+        try:
+            from mc_utils import _get_s3
+            _get_s3().put_object(Bucket=self.bucket, Key=self.keys[i], Body=blob, ContentType="audio/mpeg")
+        except Exception as exc:
+            logger.warning("Could not cache clip %d: %s", i + 1, exc)
+
+
+_EL_MODEL = "eleven_multilingual_v2"
+_EL_SETTINGS = {"stability": 0.55, "similarity_boost": 0.75, "style": 0.20, "use_speaker_boost": True}
+
+
 def generate_elevenlabs_audio(
     conversational_script: str,
     output_path: Path,
+    reuse_clips: bool = False,
 ) -> bool:
     """
-    Generate a 3-voice MP3 using ElevenLabs TTS.
+    Generate the multi-voice MP3 with ElevenLabs.
 
-    Parses [MIKE] / [ELIZABETH] / [JESSE] speaker tags from
-    *conversational_script*, calls the ElevenLabs API for each segment with
-    the matching voice ID, then concatenates the raw MP3 bytes into a single
-    file at *output_path*. Returns True on success.
+    Parses [MIKE] / [ELIZABETH] / [JESSE] tags from *conversational_script*, renders each
+    turn in the matching voice, then checks, repairs, spaces and masters the episode
+    (_produce_episode). *reuse_clips* keeps accepted turns in S3 between renders (specials).
+
+    Only previous_text is sent as context, never next_text: ElevenLabs speaks the start of
+    next_text at the end of the clip, so one host said the first sound of the other's line
+    (2026-12-30). Re-measure with `--special tts-ab` before changing this.
     """
     if not ELEVENLABS_API_KEY:
         logger.warning("ELEVENLABS_API_KEY not set — skipping ElevenLabs audio.")
@@ -403,107 +608,56 @@ def generate_elevenlabs_audio(
         "ELIZABETH": ELEVENLABS_VOICE_ELIZABETH,
         "JESSE":     ELEVENLABS_VOICE_JESSE,
     }
+    segments = parse_conversational_script(conversational_script)
+    if not segments:
+        logger.warning("No segments parsed from conversational script.")
+        return False
     missing = [name for name, vid in voice_map.items() if not vid]
     if missing:
         logger.warning("ElevenLabs voice IDs missing for: %s — skipping.", missing)
         return False
 
-    segments = parse_conversational_script(conversational_script)
-    if not segments:
-        logger.warning("No segments parsed from conversational script.")
-        return False
+    turns: list[tuple[str, str, bool]] = []
+    for speaker, raw in segments:
+        beat = bool(_BEAT_RE.search(raw))
+        chunks = _split_text_for_tts(_tts_normalize(_BEAT_RE.sub("", raw)), max_chunk=4500)
+        turns += [(speaker, c.strip(), beat and k == len(chunks) - 1) for k, c in enumerate(chunks)]
 
-    def _tts_request(voice_id: str, chunk: str, prev_text: str, next_text: str) -> bytes:
-        url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-        headers = {
-            "xi-api-key": ELEVENLABS_API_KEY,
-            "Content-Type": "application/json",
-            "Accept": "audio/mpeg",
-        }
-        payload = {
-            "text": chunk,
-            "model_id": "eleven_multilingual_v2",
-            "voice_settings": {
-                "stability": 0.55,
-                "similarity_boost": 0.75,
-                "style": 0.20,
-                "use_speaker_boost": True,
-            },
-        }
-        # Surrounding script text steadies prosody and, above all, short lines.
-        if prev_text:
-            payload["previous_text"] = prev_text
-        if next_text:
-            payload["next_text"] = next_text
-        resp = requests.post(url, json=payload, headers=headers, timeout=90)
-        resp.raise_for_status()
-        return resp.content
+    def payload(i: int) -> dict:
+        body = {"text": turns[i][1], "model_id": _EL_MODEL, "voice_settings": _EL_SETTINGS}
+        if i:
+            body["previous_text"] = turns[i - 1][1][-_TTS_CONTEXT_CHARS:]
+        return body
 
-    def _tts_segment(idx: int, speaker: str, text: str, prev_text: str, next_text: str) -> list[bytes]:
-        """
-        Call ElevenLabs for one speaker segment, returning one MP3 blob per
-        chunk. Returning the chunks separately (rather than raw-joining them)
-        lets the caller hand every blob to the ffmpeg concat step, so even a
-        long, multi-chunk segment produces a single cleanly-framed stream.
-
-        Each clip is length-checked against its text (see _tts_duration_suspicious):
-        a too-long clip is retried once; if it's still too long and the text is a
-        short throwaway line it is dropped, otherwise kept with a WARNING.
-        """
-        voice_id = voice_map[speaker]
-        chunks = _split_text_for_tts(_tts_normalize(text), max_chunk=4500)
-        audio_parts: list[bytes] = []
-        for j, chunk in enumerate(chunks):
-            p = prev_text if j == 0 else chunks[j - 1][-_TTS_CONTEXT_CHARS:]
-            n = next_text if j == len(chunks) - 1 else chunks[j + 1][:_TTS_CONTEXT_CHARS]
-            blob = _tts_request(voice_id, chunk, p, n)
-            bad, dur, limit = _tts_duration_suspicious(chunk, blob)
-            if bad:
-                logger.warning(
-                    "ElevenLabs segment %d [%s] is %.1fs for %d chars (max %.1fs) — likely "
-                    "hallucinated audio, retrying once: %r", idx, speaker, dur, len(chunk), limit, chunk[:80])
-                blob = _tts_request(voice_id, chunk, p, n)
-                bad, dur, limit = _tts_duration_suspicious(chunk, blob)
-            if bad and len(chunk) <= _TTS_DROPPABLE_MAX_CHARS:
-                logger.warning(
-                    "ElevenLabs segment %d [%s] still %.1fs for %d chars after retry — DROPPING "
-                    "this line from the audio: %r", idx, speaker, dur, len(chunk), chunk)
+    def render(i: int) -> bytes:
+        for attempt in range(4):
+            try:
+                resp = requests.post(
+                    f"https://api.elevenlabs.io/v1/text-to-speech/{voice_map[turns[i][0]]}",
+                    json=payload(i), timeout=90,
+                    headers={"xi-api-key": ELEVENLABS_API_KEY, "Accept": "audio/mpeg"})
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == 3:
+                    raise
+                time.sleep(2 * 2 ** attempt)
                 continue
-            if bad:
-                logger.warning(
-                    "ElevenLabs segment %d [%s] still %.1fs for %d chars after retry — keeping it "
-                    "(too long to drop); listen to this episode", idx, speaker, dur, len(chunk))
-            audio_parts.append(blob)
-        return audio_parts
+            if resp.status_code in (429, 500, 502, 503) and attempt < 3:
+                time.sleep(2 * 2 ** attempt)
+                continue
+            resp.raise_for_status()
+            return resp.content
+        raise RuntimeError("unreachable")
 
-    audio_segments: list[bytes] = []
-    for i, (speaker, text) in enumerate(segments):
-        logger.info(
-            "ElevenLabs TTS segment %d/%d [%s] (%d chars)…",
-            i + 1, len(segments), speaker, len(text),
-        )
-        prev_text = _tts_normalize(segments[i - 1][1])[-_TTS_CONTEXT_CHARS:] if i > 0 else ""
-        next_text = _tts_normalize(segments[i + 1][1])[:_TTS_CONTEXT_CHARS] if i + 1 < len(segments) else ""
-        try:
-            audio_segments.extend(_tts_segment(i + 1, speaker, text, prev_text, next_text))
-            time.sleep(0.3)  # gentle rate-limit buffer between segments
-        except Exception as exc:
-            logger.error("ElevenLabs segment %d [%s] failed: %s", i + 1, speaker, exc)
-            return False
-    if not audio_segments:
-        logger.error("ElevenLabs produced no usable segments.")
-        return False
-
+    cache = None
+    if reuse_clips:
+        from mc_config import S3_BUCKET
+        if S3_BUCKET:
+            cache = _S3ClipCache(S3_BUCKET, [
+                "tts-cache/" + hashlib.sha256(json.dumps(
+                    [voice_map[turns[i][0]], payload(i)], sort_keys=True).encode()).hexdigest() + ".mp3"
+                for i in range(len(turns))])
     try:
-        if not _concat_mp3_segments(audio_segments, output_path):
-            return False
-        logger.info(
-            "ElevenLabs audio saved: %s (%.1f MB, %d segments)",
-            output_path, output_path.stat().st_size / 1e6, len(segments),
-        )
-        _normalize_loudness(output_path)
-        _stamp_mp3_duration(output_path)
-        return True
+        return _produce_episode(turns, render, output_path, cache)
     except Exception as exc:
-        logger.error("Failed to write ElevenLabs audio: %s", exc)
+        logger.error("ElevenLabs audio failed: %s", exc)
         return False

@@ -2,8 +2,8 @@
 Regression tests for the 2026-11-05 episode:
 
   1. Garbled audio — ElevenLabs hallucinated ~7s of babble for the 14-char line
-     "[MIKE] End of an era.". mc_audio now sends previous/next text and length-checks
-     every clip (retry, then drop short throwaway lines).
+     "[MIKE] End of an era.". mc_audio sends the previous line as context and length-checks
+     every clip (re-render, then drop short throwaway lines).
   2. Stale news — ABC's April 20 "Tim Cook is stepping down" ran as breaking news.
      Google News items were undated (parser looked for <pubdate>, the tag is <pubDate>)
      and all shared the publisher's homepage URL; the writers and scorer also didn't
@@ -23,8 +23,10 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import mc_audio  # noqa: E402
+import mc_audio_qa  # noqa: E402
 import mc_collect  # noqa: E402
 import mc_facts  # noqa: E402
+from crew.tests.test_audio_qa import speech  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -40,10 +42,10 @@ _SCRIPT = (
 
 
 def _run_tts(durations_by_text: dict[str, list[float]], tmp_path: Path):
-    """Run generate_elevenlabs_audio with ElevenLabs + ffmpeg mocked.
+    """Run generate_elevenlabs_audio with ElevenLabs, ffmpeg and speech-to-text mocked.
 
     durations_by_text maps a segment's text to the clip durations successive calls return.
-    Returns (ok, posted payloads, blobs handed to concat)."""
+    Returns (ok, posted payloads, QA report)."""
     posted: list[dict] = []
     calls: dict[str, int] = {}
 
@@ -51,9 +53,8 @@ def _run_tts(durations_by_text: dict[str, list[float]], tmp_path: Path):
         posted.append(json)
         n = calls.get(json["text"], 0)
         calls[json["text"]] = n + 1
-        resp = MagicMock()
+        resp = MagicMock(status_code=200)
         resp.content = f"{json['text']}#{n}".encode()
-        resp.raise_for_status = lambda: None
         return resp
 
     def fake_duration(blob: bytes) -> float:
@@ -61,62 +62,64 @@ def _run_tts(durations_by_text: dict[str, list[float]], tmp_path: Path):
         seq = durations_by_text.get(text, [len(text) * 0.065])
         return seq[min(int(n), len(seq) - 1)]
 
-    concat_input: list[bytes] = []
-
-    def fake_concat(segments, output_path):
-        concat_input.extend(segments)
-        return True
-
     with patch.object(mc_audio, "ELEVENLABS_API_KEY", "k"), \
          patch.object(mc_audio, "ELEVENLABS_VOICE_MIKE", "vm"), \
          patch.object(mc_audio, "ELEVENLABS_VOICE_ELIZABETH", "ve"), \
          patch.object(mc_audio, "ELEVENLABS_VOICE_JESSE", "vj"), \
          patch.object(mc_audio.requests, "post", side_effect=fake_post), \
          patch.object(mc_audio, "_mp3_blob_duration_secs", side_effect=fake_duration), \
-         patch.object(mc_audio, "_concat_mp3_segments", side_effect=fake_concat), \
+         patch.object(mc_audio, "_TTS_WORKERS", 1), \
+         patch.object(mc_audio_qa, "decode", side_effect=lambda src: speech(2.0)), \
+         patch.object(mc_audio_qa, "encode", return_value=b"mp3"), \
+         patch.object(mc_audio_qa, "check_words"), \
+         patch.object(mc_audio_qa, "transcribe", return_value=None), \
+         patch.object(mc_audio_qa, "check_consistency", return_value=[]), \
+         patch.object(mc_audio_qa, "check_episode", return_value={"issues": []}), \
+         patch.object(mc_audio, "_publish_qa_report"), \
          patch.object(mc_audio, "_normalize_loudness"), \
          patch.object(mc_audio, "_stamp_mp3_duration"), \
          patch.object(mc_audio.time, "sleep"):
-        out = tmp_path / "ep.mp3"
-        out.write_bytes(b"x")  # stat() in the success log line
-        ok = mc_audio.generate_elevenlabs_audio(_SCRIPT, out)
-    return ok, posted, concat_input
+        ok = mc_audio.generate_elevenlabs_audio(_SCRIPT, tmp_path / "ep.mp3")
+    return ok, posted, dict(mc_audio.LAST_QA_REPORT)
+
+
+def _dropped(report):
+    return [d["text"] for d in report["details"] if d["dropped"]]
 
 
 class TestElevenLabsGuard:
 
-    def test_sends_neighbouring_text_as_context(self, tmp_path):
+    def test_context_is_previous_text_only(self, tmp_path):
+        """next_text made one host speak the start of the other's line (2026-12-30)."""
         _, posted, _ = _run_tts({}, tmp_path)
         mike = next(p for p in posted if p["text"] == "End of an era.")
         assert "something big happened" in mike["previous_text"]
-        assert "streaming service" in mike["next_text"]
+        assert not any("next_text" in p for p in posted)
         assert "previous_text" not in posted[0]  # first segment has nothing before it
 
     def test_hallucinated_short_line_is_retried_then_dropped(self, tmp_path):
-        ok, posted, blobs = _run_tts({"End of an era.": [7.0, 6.5]}, tmp_path)
+        ok, posted, report = _run_tts({"End of an era.": [7.0, 6.5, 6.8]}, tmp_path)
         assert ok
-        assert sum(p["text"] == "End of an era." for p in posted) == 2   # original + 1 retry
-        assert not any(b.startswith(b"End of an era.") for b in blobs)   # dropped
-        assert len(blobs) == 2                                           # both real segments kept
+        assert sum(p["text"] == "End of an era." for p in posted) == mc_audio._MAX_TAKES
+        assert _dropped(report) == ["End of an era."]
+        assert report["status"] == "needs_review"
 
     def test_retry_that_comes_back_clean_is_kept(self, tmp_path):
-        ok, _, blobs = _run_tts({"End of an era.": [7.0, 0.8]}, tmp_path)
-        assert ok and b"End of an era.#1" in blobs
+        ok, _, report = _run_tts({"End of an era.": [7.0, 0.8]}, tmp_path)
+        assert ok and _dropped(report) == [] and report["status"] == "passed"
+        assert report["turns_regenerated"] == 1
 
     def test_normal_clips_are_not_retried(self, tmp_path):
-        _, posted, blobs = _run_tts({}, tmp_path)
-        assert len(posted) == 3 and len(blobs) == 3
+        _, posted, report = _run_tts({}, tmp_path)
+        assert len(posted) == 3 and report["extra_tts_calls"] == 0
 
     def test_long_suspicious_segment_is_kept_not_dropped(self, tmp_path):
-        long_line = ("Elsewhere, a streaming service raised the price of its ad tier by two "
-                     "dollars.")
-        assert len(long_line) <= mc_audio._TTS_DROPPABLE_MAX_CHARS  # sanity: this one IS droppable
         real = ("ABC News reports something big happened at a very large company today, and "
                 "analysts are watching closely.")
         assert len(real) > mc_audio._TTS_DROPPABLE_MAX_CHARS
-        ok, posted, blobs = _run_tts({real: [60.0, 60.0]}, tmp_path)
-        assert ok and sum(p["text"] == real for p in posted) == 2   # retried once
-        assert any(b.startswith(real.encode()) for b in blobs)      # but never dropped
+        ok, posted, report = _run_tts({real: [60.0]}, tmp_path)
+        assert ok and sum(p["text"] == real for p in posted) == mc_audio._MAX_TAKES
+        assert _dropped(report) == [] and report["status"] == "needs_review"
 
     def test_limit_catches_the_real_incident(self):
         with patch.object(mc_audio, "_mp3_blob_duration_secs", return_value=7.0):

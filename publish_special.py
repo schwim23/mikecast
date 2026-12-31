@@ -132,7 +132,7 @@ def web_page() -> str:
 # ---- commands ------------------------------------------------------------------
 
 def cmd_render(test: bool):
-    from mc_audio import generate_elevenlabs_audio
+    from mc_audio import LAST_QA_REPORT, generate_elevenlabs_audio
     from mc_config import CLOUDFRONT_DIST_ID, DATA_DIR, S3_BUCKET, SITE_BASE_URL
     from mc_generate import parse_conversational_script
     text = SCRIPT.read_text(encoding="utf-8")
@@ -145,14 +145,25 @@ def cmd_render(test: bool):
         text = "\n\n".join(f"[{s}]\n{t}" for s, t in segments)
     out = Path(DATA_DIR) / (f"TEST_{AUDIO_NAME}" if test else AUDIO_NAME)
     print(f"Rendering {len(segments)} lines, {sum(len(t) for _, t in segments):,} characters...")
-    if not generate_elevenlabs_audio(text, out):
+    if not generate_elevenlabs_audio(text, out, reuse_clips=True):
         die("ElevenLabs didn't return usable audio. See the log lines above.")
     if S3_BUCKET:
-        from mc_utils import invalidate_cloudfront, s3_upload_file
+        from mc_utils import _get_s3, invalidate_cloudfront, s3_object_size, s3_upload_file
+        # Keep the very first full render: later ones replace it at the same URL.
+        original = f"data/{out.stem}_original.mp3"
+        if not test and s3_object_size(S3_BUCKET, f"data/{out.name}") and not s3_object_size(S3_BUCKET, original):
+            try:
+                _get_s3().copy_object(Bucket=S3_BUCKET, Key=original,
+                                      CopySource={"Bucket": S3_BUCKET, "Key": f"data/{out.name}"})
+            except Exception as exc:
+                die(f"couldn't keep a copy of the original, so nothing was replaced ({exc}). "
+                    "Rendered turns are cached; rerun render.")
+            print(f"Original kept: {SITE_BASE_URL}{original}")
         s3_upload_file(S3_BUCKET, f"data/{out.name}", out, content_type="audio/mpeg")
         invalidate_cloudfront(CLOUDFRONT_DIST_ID, [f"/data/{out.name}"])
         print(f"Unlisted, not in the feed yet: {SITE_BASE_URL}data/{out.name}")
-    print(f"Done: {out}\nListen to it all before you publish. Watch the log for DROPPING lines.")
+    print(f"Done: {out}\nAudio QA: {LAST_QA_REPORT.get('status', 'off')}, "
+          f"{LAST_QA_REPORT.get('unresolved_errors', 0)} unresolved. Report: data/qa/{out.stem}_qa.json")
 
 
 def cmd_tts_ab():
@@ -215,6 +226,8 @@ def cmd_publish():
         except Exception as exc:
             die(f"render the full episode first ({exc}).")
     secs = int(MP3(audio).info.length)
+    report = s3_load_json(S3_BUCKET, f"data/qa/{audio.stem}_qa.json") or {}
+    print(f"Audio QA: {report.get('status', 'no report')}, {report.get('unresolved_errors', '?')} unresolved error(s).")
     confirm(f"Publish '{TITLE}' ({secs // 60}m{secs % 60:02d}s) to mikecast.io and the podcast feed? "
             "Spotify and Apple pick it up from there.")
     old = s3_load_json(S3_BUCKET, META_KEY) or {}

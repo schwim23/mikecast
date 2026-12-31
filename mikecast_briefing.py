@@ -24,7 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from mc_config import DATA_DIR, ELEVENLABS_API_KEY, TODAY, TODAY_DISPLAY, TOP_ARTICLES_TOTAL
-from mc_audio import generate_elevenlabs_audio, generate_podcast_audio
+from mc_audio import LAST_QA_REPORT, generate_elevenlabs_audio, generate_podcast_audio
 from mc_deliver import (
     generate_manifest,
     generate_rss_feed,
@@ -484,7 +484,7 @@ def main() -> None:
 
                 submit_run_metrics(
                     path_label, TODAY, article_stats, critic_metrics,
-                    audio_duration_secs, social_results,
+                    audio_duration_secs, social_results, audio_qa=LAST_QA_REPORT,
                 )
     finally:
         shutdown_tracing()
@@ -500,12 +500,13 @@ def main() -> None:
     else:
         logger.info(
             "Run summary [%s] — runtime: %dm%02ds | articles: %d | picks: %d | "
-            "elevenlabs: %s | openai_tts: %s | email: %s | x: %s | instagram: %s",
+            "elevenlabs: %s | openai_tts: %s | audio_qa: %s | email: %s | x: %s | instagram: %s",
             path_label, runtime_s // 60, runtime_s % 60, total, len(picks),
             "ok" if el_audio_ok else ("skip" if not ELEVENLABS_API_KEY else "FAILED"),
             # OpenAI TTS is only the backup — it never runs when ElevenLabs succeeded, so
             # "not attempted" is "skip", not "FAILED" (it read FAILED on every good run).
             "ok" if audio_ok else ("skip" if el_audio_ok else "FAILED"),
+            LAST_QA_REPORT.get("status", "skip"),
             "ok" if email_ok else "FAILED",
             social_results.get("x", "skip"),
             social_results.get("instagram", "skip"),

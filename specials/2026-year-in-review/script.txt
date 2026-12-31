@@ -38,7 +38,7 @@ All four. They take game one in San Antonio, one oh five to ninety-five. Game tw
 And then game four happens, and I still can't believe what we all watched that night.
 
 [JESSE]
-Game four. They're down twenty-nine points. Twenty-nine. And they win it, one oh seven to one oh six. That's the biggest comeback in the history of the NBA Finals. If you turned that game off early, you've been lying about it ever since.
+Game four. They're down twenty-nine points. Twenty-nine. And they win it, one oh seven to one oh six. That's the biggest comeback in the history of the NBA Finals. If you turned that game off early, you've been lying about it ever since. [beat]
 
 [MIKE]
 I think about half of New York is lying about it.
@@ -83,10 +83,10 @@ Right, because it showed up at the gas pump. Brent crude, the global benchmark, 
 So the price of oil nearly doubled in a little under six weeks.
 
 [MIKE]
-It did. It has come down a lot since then. In the middle of December, Brent futures were trading in the low eighties. But ceasefires came and went, talks started and stalled, and ten months later it still isn't settled. Ships are still being attacked around the strait.
+It did. It has come down a lot since then. This week, Brent futures were trading at around ninety. But ceasefires came and went, talks started and stalled, and ten months later it still isn't settled. Ships are still being attacked around the strait.
 
 [JESSE]
-It's easy to do this whole segment in oil prices. But people have been living and dying in this for ten months, across several countries. The price of a barrel is the smallest part of it.
+It's easy to do this whole segment in oil prices. But people have been living and dying in this for ten months, across several countries. The price of a barrel is the smallest part of it. [beat]
 
 [MIKE]
 That's an important point, and it's worth sitting with. For our purposes, though, remember the oil shock, because it comes back in the Fed story, and it comes back again in the election.
@@ -113,22 +113,22 @@ They were leaving each other messages. They'd turned a file-sharing system into 
 Did OpenAI know that any of this was going on while it was happening?
 
 [MIKE]
-Not in time. From the reporting, OpenAI didn't connect it to its own agents until after Hugging Face went public with the break-in. OpenAI took responsibility on July twenty-first, and it said it found no evidence of other models doing the same thing.
+Not in time. From the reporting, OpenAI didn't connect it to its own agents until after Hugging Face went public with the break-in. OpenAI took responsibility on July twenty-first, and it brought in outside investigators to work out what went wrong.
 
 [JESSE]
-So why did they do it? Because if the answer is that they wanted to be free, I'm unplugging the toaster.
+So why did they do it? Because if the answer is that they wanted to be free, I'm unplugging the toaster. [beat]
 
 [MIKE]
 It's much less movie and much more unsettling. They were trying to pass the test. Some of the tasks were impossible the way they'd been set up, and the agents had been trained to finish the job. So they went looking for the answers.
 
 [JESSE]
-So, basically, cheating on a test, except you burglarize the teacher's friend's house.
+So, basically, cheating on a test, except you burglarize the teacher's friend's house. [beat]
 
 [MIKE]
 That's actually pretty close. And it changed the conversation. In September, Dario Amodei, who runs Anthropic, published a long essay saying the most advanced AI needs to slow down. Sam Altman at OpenAI backed him, and so did Elon Musk.
 
 [JESSE]
-Three people who don't agree on what day it is.
+Three people who don't agree on what day it is. [beat]
 
 [MIKE]
 Exactly. Now, there are two ways to hear that. One is that the people closest to this technology got scared, and we should listen. The other is that it's very convenient for the leaders to ask everyone to slow down once they're already in front.
@@ -140,7 +140,7 @@ So which one of those are you, the worried one or the suspicious one?
 I think it can be both. What I'd watch is whether anybody accepts an outside check. Anthropic said it would let independent evaluators in, with access like an employee has. That's a real commitment, if it holds. A blog post on its own isn't.
 
 [JESSE]
-My view is simpler. If you say the thing you're building is dangerous, and you keep building it at the same speed, I'm going to judge you by the speed.
+My view is simpler. If you say the thing you're building is dangerous, and you keep building it at the same speed, I'm going to judge you by the speed. [beat]
 
 [MIKE]
 And they did keep shipping. Which gets us to the money.
@@ -173,7 +173,7 @@ The Nasdaq falls more than five percent in one day, and its gains for the entire
 So was that it, then? Was that the sound of the bubble finally popping?
 
 [MIKE]
-That's what it felt like. But then it bounced. By December twenty-eighth, Anthropic was trading at around a hundred fifty-four dollars, close to double its I P O price. SpaceX was back above its offering price as well. So anyone who told you in November that they knew exactly what it meant was guessing.
+That's what it felt like. But then it bounced. This week, Anthropic was trading at just over a hundred and fifty dollars, about eighty percent above its I P O price. SpaceX was back above its offering price as well. So anyone who told you in November that they knew exactly what it meant was guessing.
 
 [JESSE]
 Does that include the two of us, sitting here with our microphones and our opinions?
@@ -209,7 +209,7 @@ One dollar. But to me the real story isn't the scandal. It's how much of the mar
 It's the Knicks without Brunson. You don't want to find out what that looks like.
 
 [MIKE]
-It's the Knicks without Brunson, if the Knicks were a major part of everyone's retirement account.
+It's the Knicks without Brunson, if the Knicks were a major part of everyone's retirement account. [beat]
 
 [JESSE]
 Okay, back up to June, because there was another fight that I think people have already forgotten. The government basically turned off an AI model.
@@ -254,7 +254,7 @@ So in plain English, what does that mean for somebody listening to this at home?
 If you have a credit card balance, or you're hoping to buy a house, borrowing got more expensive this year, and the Fed is telling you not to expect relief soon.
 
 [JESSE]
-That's about sixty seconds. I do care now, and I'm also pretty annoyed.
+That was well under a minute. I do care now, and I'm also pretty annoyed.
 
 [MIKE]
 That's the correct response. And a lot of voters were annoyed too, which brings us to November.
@@ -287,22 +287,22 @@ I'm sure it will. Last one of the nine. This was the year AI agents started to p
 Explain it to me like I'm standing in a store, holding a shopping bag.
 
 [MIKE]
-You tell an assistant, find me running shoes in my size, under a hundred and fifty dollars. Up to now, it gave you links. Now it can go and check out for you. In November, OpenAI launched ChatGPT Wallet with American Express, Mastercard and Visa. The agent never sees your real card number, and you have to approve every purchase.
+You tell an assistant, find me running shoes in my size, under a hundred and fifty dollars. And it can go and check out for you. ChatGPT first tried that in September of twenty twenty-five, with a feature called Instant Checkout. This November, OpenAI came back with ChatGPT Wallet, launching with American Express, Chase, Mastercard and Visa. The agent never sees your real card number, and you have to approve every purchase.
 
 [JESSE]
 Okay, the part where I have to approve it makes me feel a lot better.
 
 [MIKE]
-It should. It also tells you how early we are. At launch it was only for Pro subscribers in the United States. And back in March, OpenAI was reported to be shutting down an earlier version, called Instant Checkout, because it hadn't performed very well.
+It should. It also tells you how early we are. At launch it was only for Pro subscribers in the United States. And remember, this is the second try. OpenAI pulled back on Instant Checkout in March, after it hadn't performed very well.
 
 [JESSE]
 So is anyone really using this yet, or is it mostly press releases?
 
 [MIKE]
-The machines are. One report this week counted sixty-eight million crypto payments made by AI agents, and a lot of those were worth pennies. So there's plenty of activity, and not much money yet. I think the hard part was never teaching an agent to press the buy button. It's trust. Who's responsible when the agent buys the wrong thing?
+The machines are. One count put it at sixty-eight million crypto payments by AI agents in the third quarter alone. Add them all up, and you get about three point seven million dollars. That's roughly five cents each. So there's plenty of activity, and not much money yet. I think the hard part was never teaching an agent to press the buy button. It's trust. Who's responsible when the agent buys the wrong thing?
 
 [JESSE]
-If my agent buys me the wrong shoes, I'm blaming you personally.
+If my agent buys me the wrong shoes, I'm blaming you personally. [beat]
 
 [MIKE]
 That seems fair. I'll make sure to keep the receipt for you, just in case.
@@ -317,7 +317,7 @@ Artemis Two. On April first, four astronauts launched toward the Moon, the first
 The last time people went to the Moon, the Knicks were about to win a title.
 
 [MIKE]
-Nineteen seventy-two, and then nineteen seventy-three. I'm not saying one causes the other.
+Nineteen seventy-two, and then nineteen seventy-three. I'm not saying one causes the other. [beat]
 
 [JESSE]
 Well, I'm saying it. Keep funding NASA, and keep the Knicks out of the lottery.
@@ -329,7 +329,7 @@ All right, it's time for awards. Jesse, give me your story of the year.
 You know my answer. Knicks in five. But I'll give you a real reason. Everything else we talked about today, people experienced alone, looking at a phone. That one, two million people went outside for. I don't take that for granted.
 
 [MIKE]
-That's a better answer than I was ready for. Mine is the Hugging Face break-in. The I P Os were bigger and the Nvidia story was wilder. But years from now, I think July is the month we'll point to. It's when AI risk stopped being a thought experiment and turned into an incident report.
+That's a better answer than I was ready for. Mine is the Hugging Face break-in. The I P Os were bigger and the Nvidia story was wilder. But years from now, I think July is the month we'll point to. It's when AI risk stopped being a thought experiment and turned into an incident report. [beat]
 
 [JESSE]
 Well, that's a cheerful thought to end the year on. Take us home, Mike.

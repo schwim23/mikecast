@@ -302,10 +302,10 @@ def pipeline() -> str:
     # Step 9 — audio
     h = 96
     s.band(y, h, "STEP 9", "Audio")
-    a1 = s.box(X0, y + 12, 330, 72, "ElevenLabs · 3 voices", ["neighbouring lines sent as context;",
-                                                            "suspiciously long clips retried / dropped"], stage="audio")
+    a1 = s.box(X0, y + 12, 330, 72, "ElevenLabs · 3 voices", ["previous line sent as context;",
+                                                            "only faulty turns are re-rendered"], stage="audio")
     a2x = X0 + 330 + 60
-    s.box(a2x, y + 12, 300, 72, "ffmpeg stitch", ["re-encode one stream: CBR 128 kbps,", "−16 LUFS, duration saved in JSON"])
+    s.box(a2x, y + 12, 300, 72, "Audio QA + master", ["stray sounds · words · voice · pauses,", "then CBR 128 kbps at −16 LUFS"])
     s.arrow([(X0 + 331, y + 48), (a2x - 1, y + 48)], "segments", X0 + 360, y + 42, "middle")
     s.box(a2x + 320, y + 12, X1 - (a2x + 320), 72, "OpenAI TTS fallback",
           ["tts-1-hd, single voice", "used only if ElevenLabs fails"])

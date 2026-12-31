@@ -32,6 +32,7 @@ def submit_run_metrics(
     critic_metrics: dict,
     audio_duration_secs: int,
     social_results: dict,
+    audio_qa: dict | None = None,
 ) -> None:
     """Submit one batch of gauges for a completed daily run."""
     if not DD_API_KEY:
@@ -83,6 +84,17 @@ def submit_run_metrics(
             "points": [_point(audio_duration_secs)],
             "tags": base_tags,
         })
+
+    # Alert on unresolved_errors > 0: a turn still failed QA after every retry.
+    for key in ("unresolved_errors", "warnings", "turns_regenerated", "turns_trimmed", "extra_tts_calls",
+                "audio_step_secs"):
+        if (audio_qa or {}).get(key) is not None:
+            series.append({
+                "metric": f"mikecast.audio_qa.{key}",
+                "type": _GAUGE,
+                "points": [_point(audio_qa[key])],
+                "tags": base_tags,
+            })
 
     for channel in ("x", "instagram"):
         result = str(social_results.get(channel, "skip"))

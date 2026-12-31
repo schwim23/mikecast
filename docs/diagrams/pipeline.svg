@@ -185,12 +185,12 @@
 <text x="28" y="1075" font-size="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="h" text-anchor="start">Audio</text>
 <rect x="176" y="1042" width="330" height="72" rx="8" class="box" data-stage="audio"/>
 <text x="188" y="1063" font-size="13" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="t" text-anchor="start">ElevenLabs · 3 voices</text>
-<text x="188" y="1080" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">neighbouring lines sent as context;</text>
-<text x="188" y="1095" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">suspiciously long clips retried / dropped</text>
+<text x="188" y="1080" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">previous line sent as context;</text>
+<text x="188" y="1095" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">only faulty turns are re-rendered</text>
 <rect x="566" y="1042" width="300" height="72" rx="8" class="box"/>
-<text x="578" y="1063" font-size="13" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="t" text-anchor="start">ffmpeg stitch</text>
-<text x="578" y="1080" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">re-encode one stream: CBR 128 kbps,</text>
-<text x="578" y="1095" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">−16 LUFS, duration saved in JSON</text>
+<text x="578" y="1063" font-size="13" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="t" text-anchor="start">Audio QA + master</text>
+<text x="578" y="1080" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">stray sounds · words · voice · pauses,</text>
+<text x="578" y="1095" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">then CBR 128 kbps at −16 LUFS</text>
 <path d="M507,1078 L565,1078" class="edge" marker-end="url(#ah)"/>
 <text x="536" y="1072" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="lbl" text-anchor="middle">segments</text>
 <rect x="886" y="1042" width="294" height="72" rx="8" class="box"/>
