@@ -58,6 +58,18 @@ class TestTail:
         x = np.concatenate([speech(), quiet(0.05), tone(0.16, 0.25), quiet(0.04)])
         assert qa.check_tail(x)[0] == "cut_off"
 
+    def test_stubborn_hum_is_cut_only_if_every_word_survives(self):
+        x = np.concatenate([speech(), quiet(0.05), tone(0.16, 0.25), quiet(0.04)])
+        for heard, ok in (("The quick brown fox jumps over the lazy dog", True),
+                          ("The quick brown fox jumps over the lazy", False)):
+            c = clip(x)
+            qa.trim_edges(c)
+            assert c.has_error
+            with patch.object(qa, "encode", return_value=b"m"), \
+                 patch.object(qa, "transcribe", return_value={"text": heard, "language": "english"}):
+                assert qa.cut_last_sound(c) is ok
+            assert c.has_error is not ok
+
     def test_real_last_syllable_that_fades_is_kept(self):
         syllable = tone(0.18) * np.linspace(1, 0.02, int(0.18 * SR)) ** 1.5
         x = np.concatenate([speech(), quiet(0.05), syllable, quiet(0.04)]).astype(np.float32)

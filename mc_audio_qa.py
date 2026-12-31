@@ -64,6 +64,8 @@ class Clip:
     transcript: str | None = None
     takes: int = 1
     dropped: bool = False
+    untrimmed: np.ndarray | None = None   # set when the ending was judged cut off...
+    cut_at: int = 0                       # ...with the quiet point before its last sound
     start: float = 0.0           # seconds into the finished episode
     gap_after: float = 0.0
 
@@ -181,7 +183,7 @@ def check_tail(x: np.ndarray, already_cut: bool = False) -> tuple[str, int]:
         event = x[(best + 1) * _WIN:end * _WIN]
         secs, peak, low = len(event) / SR, db[best + 1:end].max(), _low_band_share(event)
         # Quiet releases ("lis-t", "forge-t") are real speech; a thump is loud and low.
-        thump = peak > -14 and low > 0.8
+        thump = peak > -17 and low > 0.8
         # A hum that stops dead while a voice would fade: at 110-170 ms it is as long as a
         # real syllable ("...friend's house. uh", 2026-12-30), so only its ending gives it away.
         ev = db[best + 1:end]
@@ -191,8 +193,31 @@ def check_tail(x: np.ndarray, already_cut: bool = False) -> tuple[str, int]:
         if secs <= _CUT_MAX_SECS and (abrupt or thump or hum):
             return "stray", best * _WIN + _WIN // 2
         if hum:
-            return "cut_off", whole
+            return "cut_off", best * _WIN + _WIN // 2
     return ("cut_off" if abrupt else "clean"), whole
+
+
+def cut_last_sound(clip: Clip) -> bool:
+    """
+    For a hum too long to cut blindly that survived every re-render: cut it, then keep the
+    cut only if an independent transcript still has every word. Returns True if it worked.
+    """
+    if clip.untrimmed is None or clip.cut_at >= len(clip.untrimmed):
+        return False
+    trial = Clip(clip.index, clip.speaker, clip.text, clip.untrimmed[:clip.cut_at])
+    _trim_silence(trial)
+    check_signal(trial)
+    shorten_pauses(trial)
+    heard = transcribe(encode(trial.audio))
+    if heard is None:
+        return False
+    check_words(trial, heard)
+    if trial.has_error or any("end:" in i.detail for i in trial.issues):
+        return False
+    clip.audio, clip.issues, clip.transcript = trial.audio, trial.issues, trial.transcript
+    clip.actions.append(f"cut {(len(clip.untrimmed) - clip.cut_at) / SR * 1000:.0f} ms of stray "
+                        "sound after the last word; transcript confirms every word is intact")
+    return True
 
 
 def trim_edges(clip: Clip) -> None:
@@ -206,9 +231,16 @@ def trim_edges(clip: Clip) -> None:
         x = x[:cut]
         clip.actions.append(f"cut {removed * 1000:.0f} ms of stray sound after the last word")
     if verdict == "cut_off":
+        clip.untrimmed, clip.cut_at = x, cut
         clip.issues.append(Issue("cut_off_ending", "error",
                                  "clip stops mid-sound: truncated word or start of another word",
                                  len(x) / SR))
+    clip.audio = x
+    _trim_silence(clip)
+
+
+def _trim_silence(clip: Clip) -> None:
+    x = clip.audio
     db = frame_db(x) - speech_level(x)
     loud = np.flatnonzero(db > -42)
     if len(loud):

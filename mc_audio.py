@@ -177,20 +177,20 @@ def _normalize_loudness(path: Path, target_lufs: float = -16.0) -> None:
             # A plain gain keeps every relative level. loudnorm falls back to a dynamic mode
             # and lands low (-17.4 LUFS on 2026-12-30) when peaks would pass its ceiling, so
             # catch only those peaks with a limiter, then make up what the limiter took off.
-            for attempt in range(2):
-                proc = subprocess.run(
+            from mc_audio_qa import measure_loudness
+            for attempt in range(3):
+                subprocess.run(
                     ["ffmpeg", "-hide_banner", "-y", "-i", str(path), "-af",
-                     f"volume={gain:.2f}dB,alimiter=limit=0.8:attack=5:release=60:level=disabled,"
-                     "ebur128=framelog=quiet",
+                     f"volume={gain:.2f}dB,alimiter=limit=0.8:attack=5:release=60:level=disabled",
                      # CBR 128k @ 44.1kHz — this is the final encode of the shipped
                      # episode, so it must stay constant-bitrate (see
                      # _concat_mp3_segments docstring re: Spotify tail-replay).
                      "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100",
                      str(tmp_path)],
-                    capture_output=True, text=True, check=True, timeout=180)
-                got = re.findall(r"I:\s+(-?[\d.]+) LUFS", proc.stderr)
-                short = target_lufs - float(got[-1]) if got else 0.0
-                if attempt or abs(short) < 0.4:
+                    capture_output=True, check=True, timeout=180)
+                got = measure_loudness(tmp_path)["lufs"]   # the encoded file, not the filter
+                short = target_lufs - got if got is not None else 0.0
+                if abs(short) <= 0.2:
                     break
                 gain += max(-3.0, min(3.0, short * 1.5))
             tmp_path.replace(path)
@@ -396,6 +396,15 @@ def _make_clip(i: int, speaker: str, text: str, render: Callable[[int], bytes], 
                        "; ".join(f"{x.kind} ({x.detail})" for x in clip.issues if x.severity == "error"))
     clip, blob = min(takes, key=lambda t: t[0].score)
     clip.takes = len(takes)
+    if _qa_enabled() and {x.kind for x in clip.issues if x.severity == "error"} == {"cut_off_ending"}:
+        # Last resort: some take may be fixable by cutting its last sound, if the words survive.
+        for cand, cand_blob in takes:
+            if {x.kind for x in cand.issues if x.severity == "error"} == {"cut_off_ending"} \
+                    and qa.cut_last_sound(cand):
+                _count(stats, stt_seconds=len(cand.audio) / qa.SR)
+                clip, blob = cand, cand_blob
+                clip.takes = len(takes)
+                break
     if any(x.kind == "too_long" for x in clip.issues) and len(text) <= _TTS_DROPPABLE_MAX_CHARS:
         logger.warning("Audio QA: turn %d [%s] still hallucinated after %d takes — DROPPING this line: %r",
                        i + 1, speaker, len(takes), text)
