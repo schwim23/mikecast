@@ -358,6 +358,8 @@ def _resend():
 def cmd_email_preview():
     import mc_config as c
     from mc_deliver import _subscribe_html_block
+    if not c.GMAIL_TO:
+        die("GMAIL_TO isn't set, so there's no address to send the preview to.")
     _resend().Emails.send({"from": c.RESEND_FROM, "to": [c.GMAIL_TO],
                            "subject": f"[Preview] {SUBJECT}",
                            "html": body_html() + _subscribe_html_block()})
@@ -385,8 +387,8 @@ def cmd_email_schedule(at: str):
     confirm(f"Email '{SUBJECT}' to ALL MikeCast subscribers at {when:%a %b %d, %I:%M %p %z}?")
     r = _resend()
     made = r.Broadcasts.create({
-        "audience_id": c.RESEND_AUDIENCE_ID, "from": c.RESEND_FROM, "reply_to": c.RESEND_REPLY_TO,
-        "subject": SUBJECT, "html": body_html() + _subscribe_html_block() + _NEWSLETTER_FOOTER})
+        "audience_id": c.RESEND_AUDIENCE_ID, "from": c.RESEND_FROM,
+        **({"reply_to": c.RESEND_REPLY_TO} if c.RESEND_REPLY_TO else {}), "subject": SUBJECT, "html": body_html() + _subscribe_html_block() + _NEWSLETTER_FOOTER})
     bid = made["id"]
     # Saved before sending, so a rerun can never mail subscribers twice.
     s3_save_json(c.S3_BUCKET, META_KEY, {**meta, "broadcast_id": bid}, cache_control="no-cache", indent=2)

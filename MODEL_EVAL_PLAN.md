@@ -985,7 +985,7 @@ promotion decision needs Phase 2 + Phase 3 (human review) per §3's three gates,
   (confirmed with Mike 2026-09-13 — cost/model data isn't sensitive, just not
   listener-facing). Static render-and-upload to S3 (`mikecast-io-data`), same pattern as
   `feed.xml`/`manifest.json` in `mc_deliver.py` — **not** a live Flask app for the results
-  view. Checked the live CloudFront distribution (`EFNQM31KQHY56`): single S3 origin, no
+  view. Checked the live CloudFront distribution (`<DIST_ID>`): single S3 origin, no
   CloudFront Function/Lambda@Edge, `DefaultRootObject: index.html` applies to `/` only —
   confirmed via the existing (already-live, apparently orphaned) `dashboard/` folder in the
   same bucket: `/dashboard` and `/dashboard/` both 403, only `/dashboard/index.html` resolves

@@ -45,12 +45,13 @@ Other flags: `--resend` (with `--force`, bypass the first-run-of-day send gate),
 | `NYTAPIKEY` | Yes | — | NYT Top Stories + Article Search |
 | `OPENAI_API_KEY` | Yes | — | OpenAI scorer/helper models (scoring, clustering, enrichment, merge/repeat filters, grounding) + OpenAI TTS fallback |
 | `GMAIL_APP_PASSWORD` | Yes | — | Gmail SMTP (16-digit app password) |
-| `GMAIL_FROM` | Yes | (set in code) | Sender address |
-| `GMAIL_TO` | Yes | (set in code) | Recipient address |
+| `GMAIL_FROM` | Yes | — | Sender address (no default; prod: task def `environment`, checked by `deploy.yml`) |
+| `GMAIL_TO` | Yes | — | Recipient address (no default; prod: task def `environment`, checked by `deploy.yml`) |
 | `RESEND_API_KEY` | No | — | Resend key — enables the daily email newsletter broadcast |
 | `RESEND_AUDIENCE_ID` | No | — | Resend "MikeCast Daily" audience id (required with the key) |
 | `RESEND_FROM` | No | `MikeCast <mike@mikecast.io>` | Newsletter sender |
-| `RESEND_REPLY_TO` | No | (set in code) | Newsletter reply-to |
+| `RESEND_REPLY_TO` | No | — | Newsletter reply-to (left off the broadcast when unset) |
+| `PODCAST_OWNER_EMAIL` | No | — | `<itunes:email>` in feed.xml; falls back to `GMAIL_TO` |
 | `ELEVENLABS_API_KEY` | No | — | 3-voice audio (Mike/Elizabeth/Jesse) |
 | `ELEVENLABS_VOICE_MIKE` | No | — | ElevenLabs voice ID |
 | `ELEVENLABS_VOICE_ELIZABETH` | No | — | ElevenLabs voice ID |
@@ -65,7 +66,7 @@ Other flags: `--resend` (with `--force`, bypass the first-run-of-day send gate),
 | `DD_API_KEY` | No | — | Datadog OTLP tracing (`mc_tracing.py`) + run metrics (`mc_metrics.py`); both no-op when unset |
 | `DD_SITE` | No | `datadoghq.com` | Datadog site |
 | `SOCIAL_MEDIA_KIND` | No | `card` | `card` or `reel` (the prod task def sets `reel`) |
-| `CLOUDFRONT_DIST_ID` | No | (set in code) | CloudFront distribution invalidated by `mc_edit.py` after a republish |
+| `CLOUDFRONT_DIST_ID` | Prod | — | CloudFront distribution invalidated for manifest.json after each run and by `mc_edit.py` / specials after a republish; no default (prod: task def `environment`, checked by `deploy.yml`) |
 | `ANTHROPIC_API_KEY` | Crew only | — | Claude for the writing crew, patcher and social copywriter. Locally lives in git-ignored `mikecast/.env` (loaded by `mc_config.py` via python-dotenv), NOT `~/.profile` — a globally exported key forces Claude Code onto API-key auth. Prod gets it from SSM via the task def. |
 | `CLAUDE_WRITER_MODEL` | No | `anthropic/claude-sonnet-5` | LiteLLM model for writers, section patcher, social copywriter |
 | `OPENAI_SCORER_MODEL` | No | `openai/gpt-5.6-terra` | LiteLLM model for article scorer, duplicate-merge/repeat-event filters, grounding check |
@@ -171,6 +172,7 @@ Generated from source — edit the code, then run `python scripts/gen_docs.py`. 
 - **Synthetic eval fixtures live in `eval/fixtures/synthetic/<name>/` (committed)** and are selected with `--date <name>` in `eval/run_eval.py`. `bare-names` names every officeholder without a title; `eval/score.py`'s `stale_titles` check (hard gate) catches any title the writer invents. Run it on every writer-model change.
 - **One-off specials live outside the daily episode files** (2026-12-30, year-in-review). `publish_special.py` stores each one as `data/special-<slug>.json`, so it isn't counted as a daily episode, and `generate_rss_feed` prepends `special_feed_items()` on every rebuild (otherwise the next 6:30 AM run would drop it from the feed). Run steps from Actions with `.github/workflows/special.yml`; it refuses to run unless the deployed image matches the commit, because an older image ignores `--special` and regenerates today's episode. `render` uploads to an unlisted URL: listen before `publish`. A re-render reuses unchanged turns that already passed QA (S3 prefix tts-cache/), and the first full render is kept as `<name>_original.mp3`. The web page is `index.html` itself with the special's content put in (`web_page`), so it matches the dated editions; after changing `index.html`, run the `page` step to refresh it without touching audio, feed or email. `email-schedule` stores its broadcast id first, so a rerun can't mail subscribers twice. Script turns must be ≥10 words. The `tts-ab` step renders sample lines with and without `next_text` and uploads the raw clips to S3 (data/tts-ab/) for comparing TTS settings. Pinned by `crew/tests/test_special.py`.
 - **Footer "Powered by" credits come from the model config** (2026-12-17: the briefing footer still credited GPT-4o three months after the scorer moved to gpt-5.6-terra, and the homepage/dashboard credited only "OpenAI GPT-4o"). `mc_credits.FOOTER_CREDITS` builds the line from `CLAUDE_WRITER_MODEL` / `OPENAI_CRITIC_MODEL` / `OPENAI_SCORER_MODEL`; `crew/writing_crew.py` renders it. The static `index.html` and `dashboard/index.html` can't import it, so after a model swap the deploy fails until you paste the new line into both (the test prints it), then upload `index.html` to S3 and invalidate CloudFront. The `--legacy` footer in `mc_generate.py` stays "OpenAI GPT-4o" because that path really runs on GPT-4o. Pinned by `crew/tests/test_footer_credits.py`.
+- **No personal addresses or AWS account ids in the public code** (2026-12-31, security step of the refactor plan). `GMAIL_FROM`, `GMAIL_TO`, `RESEND_REPLY_TO` and `CLOUDFRONT_DIST_ID` have no defaults in `mc_config.py`; prod sets them in the ECS task def's `environment`. `send_email` skips with an error when an address is missing, `invalidate_cloudfront` skips when the id is missing, `PODCAST_OWNER_EMAIL` (feed.xml `<itunes:email>`) falls back to `GMAIL_TO`, and the reply-to is left off when unset. `deploy.yml` looks up the account id with `aws sts get-caller-identity` (masked in the log) and stops before building when the task def lacks `GMAIL_FROM`, `GMAIL_TO` or `CLOUDFRONT_DIST_ID`, so a missing value can't reach the 6:30 AM run. Don't add such values back as defaults. Pinned by `crew/tests/test_no_personal_defaults.py`.
 
 ## Output Files
 
@@ -253,7 +255,7 @@ aws ecs run-task \
 - **Default path is `--crew`** after cutover. The 6:30 AM ET scheduled run uses the CrewAI pipeline.
 - `--legacy` is the rollback flag. Trigger a one-shot legacy run with `aws ecs run-task ... --overrides '{"containerOverrides":[{"name":"mikecast","command":["--legacy","--force"]}]}'` if today's crew run misbehaves.
 - To revert the cutover entirely, change the default branch in `main()` in `mikecast_briefing.py` from `use_crew = True` back to `use_legacy = True` and merge. The next GH Actions deploy returns the scheduler to legacy automatically.
-- `ANTHROPIC_API_KEY` must be in SSM Parameter Store (`/mikecast/ANTHROPIC_API_KEY`, SecureString) and referenced from the ECS task definition's `containerDefinitions[0].secrets`. The task def's `secrets` currently carry all API keys/creds (NYT, OpenAI, Gmail, ElevenLabs, xAI, Anthropic, Resend, X, Meta/IG, Datadog); `environment` carries `S3_BUCKET`, `SOCIAL_MEDIA_KIND=reel`, `RESEND_FROM`, `RESEND_REPLY_TO`. CI copies the current task def forward and only swaps the image, so env/secret changes are made on the task def directly.
+- `ANTHROPIC_API_KEY` must be in SSM Parameter Store (`/mikecast/ANTHROPIC_API_KEY`, SecureString) and referenced from the ECS task definition's `containerDefinitions[0].secrets`. The task def's `secrets` currently carry all API keys/creds (NYT, OpenAI, Gmail, ElevenLabs, xAI, Anthropic, Resend, X, Meta/IG, Datadog); `environment` carries `S3_BUCKET`, `SOCIAL_MEDIA_KIND=reel`, `RESEND_FROM`, `RESEND_REPLY_TO`, `GMAIL_FROM`, `GMAIL_TO`, `CLOUDFRONT_DIST_ID`. CI copies the current task def forward and only swaps the image, so env/secret changes are made on the task def directly.
 
 ### To check the status of the ECS task
 

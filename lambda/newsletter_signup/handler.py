@@ -36,7 +36,7 @@ TOKEN_TTL_SECONDS = 24 * 3600
 
 # Plain (non-secret) config from env.
 RESEND_FROM = os.environ.get("RESEND_FROM", "MikeCast <mike@mikecast.io>")
-RESEND_REPLY_TO = os.environ.get("RESEND_REPLY_TO", "michael.schwimmer@gmail.com")
+RESEND_REPLY_TO = os.environ.get("RESEND_REPLY_TO", "").strip()  # set in the Lambda env; omitted when unset
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://mikecast.io").rstrip("/")
 ALLOW_ORIGIN = os.environ.get("ALLOW_ORIGIN", SITE_BASE_URL)
 # Public base URL of THIS function (Function URL or custom domain), used to
@@ -164,13 +164,15 @@ def _do_signup(email: str) -> dict:
     try:
         import resend
         resend.api_key = RESEND_API_KEY
-        resend.Emails.send({
+        params = {
             "from": RESEND_FROM,
             "to": [email],
-            "reply_to": RESEND_REPLY_TO,
             "subject": "Confirm your MikeCast subscription",
             "html": _confirm_email_html(confirm_url),
-        })
+        }
+        if RESEND_REPLY_TO:
+            params["reply_to"] = RESEND_REPLY_TO
+        resend.Emails.send(params)
     except Exception as exc:
         logger.error("Confirmation email send failed: %s", exc)
         return _json(502, {"status": "error"})

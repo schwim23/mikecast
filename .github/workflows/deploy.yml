@@ -21,14 +21,14 @@ concurrency:
   group: deploy-ecs
   cancel-in-progress: false
 
+# No account ids here: the AWS account is looked up at deploy time (sts), and the
+# CloudFront id and email addresses live in the ECS task def's environment.
 env:
   AWS_REGION: us-east-1
-  ECR_REGISTRY: 602039469166.dkr.ecr.us-east-1.amazonaws.com
   ECR_REPOSITORY: mikecast
   ECS_CLUSTER: mikecast
   ECS_TASK_FAMILY: mikecast
   SCHEDULER_NAME: mikecast-daily
-  CLOUDFRONT_DIST_ID: EFNQM31KQHY56
 
 jobs:
   test:
@@ -68,6 +68,29 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
+      # Runs before anything is built or pushed, so a missing value stops the deploy
+      # and the scheduler keeps running the current image. mc_config.py has no
+      # defaults for these, so without them the run would skip the email and the
+      # manifest.json invalidation.
+      - name: Look up the AWS account and check the task definition's settings
+        run: |
+          set -euo pipefail
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "::add-mask::$ACCOUNT_ID"
+          echo "AWS_ACCOUNT_ID=$ACCOUNT_ID" >> "$GITHUB_ENV"
+          echo "ECR_REGISTRY=$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com" >> "$GITHUB_ENV"
+          NAMES=$(aws ecs describe-task-definition --task-definition "$ECS_TASK_FAMILY" \
+            --query 'taskDefinition.containerDefinitions[0].[environment[].name, secrets[].name]' \
+            --output text | tr -s '[:space:]' '\n')
+          MISSING=""
+          for v in GMAIL_FROM GMAIL_TO CLOUDFRONT_DIST_ID; do
+            grep -qx "$v" <<<"$NAMES" || MISSING="$MISSING $v"
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::The $ECS_TASK_FAMILY task definition has no$MISSING. Add them to its environment, then rerun."
+            exit 1
+          fi
+
       - name: Log in to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
@@ -81,7 +104,8 @@ jobs:
           docker tag $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG $ECR_REGISTRY/$ECR_REPOSITORY:latest
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
-          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> $GITHUB_OUTPUT
+          # Kept in GITHUB_ENV, not a step output: the masked account id is in it.
+          echo "IMAGE=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_ENV"
 
       - name: Download current task definition
         run: |
@@ -96,7 +120,7 @@ jobs:
         with:
           task-definition: task-definition.json
           container-name: mikecast
-          image: ${{ steps.build-image.outputs.image }}
+          image: ${{ env.IMAGE }}
 
       - name: Register new task definition revision
         id: register-task-def
@@ -105,7 +129,7 @@ jobs:
             --cli-input-json file://${{ steps.render-task-def.outputs.task-definition }} \
             --query taskDefinition.taskDefinitionArn \
             --output text)
-          echo "task_def_arn=$NEW_TASK_DEF_ARN" >> $GITHUB_OUTPUT
+          echo "TASK_DEF_ARN=$NEW_TASK_DEF_ARN" >> "$GITHUB_ENV"
 
       - name: Update EventBridge Scheduler to use new task definition
         run: |
@@ -115,10 +139,10 @@ jobs:
             --schedule-expression-timezone "America/New_York" \
             --flexible-time-window '{"Mode":"OFF"}' \
             --target '{
-              "Arn": "arn:aws:ecs:us-east-1:602039469166:cluster/mikecast",
-              "RoleArn": "arn:aws:iam::602039469166:role/mikecast-scheduler-role",
+              "Arn": "arn:aws:ecs:'"$AWS_REGION"':'"$AWS_ACCOUNT_ID"':cluster/'"$ECS_CLUSTER"'",
+              "RoleArn": "arn:aws:iam::'"$AWS_ACCOUNT_ID"':role/mikecast-scheduler-role",
               "EcsParameters": {
-                "TaskDefinitionArn": "${{ steps.register-task-def.outputs.task_def_arn }}",
+                "TaskDefinitionArn": "'"$TASK_DEF_ARN"'",
                 "TaskCount": 1,
                 "LaunchType": "FARGATE",
                 "NetworkConfiguration": {

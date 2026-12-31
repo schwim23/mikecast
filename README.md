@@ -397,6 +397,7 @@ export OPENAI_API_KEY="your_openai_api_key"
 export GMAIL_APP_PASSWORD="your_16_digit_gmail_app_password"
 export GMAIL_FROM="sender@gmail.com"
 export GMAIL_TO="recipient@example.com"
+# GMAIL_FROM / GMAIL_TO have no defaults in code: the email is skipped when either is unset.
 
 # Optional — enables ElevenLabs 3-voice podcast (preferred for RSS)
 export ELEVENLABS_API_KEY="your_elevenlabs_api_key"
@@ -415,7 +416,7 @@ export ANTHROPIC_API_KEY="your_anthropic_api_key"
 export RESEND_API_KEY="re_..."
 export RESEND_AUDIENCE_ID="your_resend_audience_id"
 export RESEND_FROM="MikeCast <mike@mikecast.io>"      # optional; this is the default
-export RESEND_REPLY_TO="michael.schwimmer@gmail.com"  # optional; this is the default
+export RESEND_REPLY_TO="you@example.com"             # optional; no reply-to when unset
 
 # Optional — enables the daily X (Twitter) auto-post (Step 11). OAuth 1.0a,
 # "Read and write" app permission. Skipped gracefully when unset.
@@ -526,7 +527,7 @@ The pipeline runs on **AWS ECS Fargate** — the only production environment.
 - **Scheduler**: EventBridge Scheduler (`mikecast-daily`) triggers the ECS task at **6:30 AM ET** daily
 - **Storage**: all pipeline outputs (JSON, audio, manifest, RSS) are written to S3 (`mikecast-io-data`) when `S3_BUCKET` is set
 - **Website**: CloudFront serves `mikecast.io` from the S3 bucket
-- **Secrets**: every API key/credential lives in SSM Parameter Store and is injected via the task definition's `secrets`; `S3_BUCKET`, `SOCIAL_MEDIA_KIND`, `RESEND_FROM`, `RESEND_REPLY_TO` are plain `environment` entries
+- **Secrets**: every API key/credential lives in SSM Parameter Store and is injected via the task definition's `secrets`; `S3_BUCKET`, `SOCIAL_MEDIA_KIND`, `RESEND_FROM`, `RESEND_REPLY_TO`, `GMAIL_FROM`, `GMAIL_TO`, `CLOUDFRONT_DIST_ID` are plain `environment` entries. The code has no defaults for the addresses or the CloudFront id, and `deploy.yml` refuses to deploy when the task definition lacks `GMAIL_FROM`, `GMAIL_TO` or `CLOUDFRONT_DIST_ID`. The workflow looks up the AWS account id at deploy time instead of keeping it in the YAML
 - **Observability**: CloudWatch Logs (`/ecs/mikecast`) + Datadog traces/metrics when `DD_API_KEY` is set
 
 ### Deploying code changes

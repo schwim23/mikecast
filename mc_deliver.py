@@ -8,6 +8,7 @@ Handles:
   - Sending the HTML briefing + audio via Gmail SMTP
 """
 
+import html
 import json
 import logging
 import re
@@ -26,6 +27,7 @@ from mc_config import (
     GMAIL_APP_PASSWORD,
     GMAIL_FROM,
     GMAIL_TO,
+    PODCAST_OWNER_EMAIL,
     RESEND_API_KEY,
     RESEND_AUDIENCE_ID,
     RESEND_FROM,
@@ -359,6 +361,10 @@ def _rss_item(episode_num, date_display: str, date_str: str, audio_url: str,
 
 def _rss_document(items: list[str]) -> str:
     feed_url = f"{SITE_BASE_URL}data/feed.xml"
+    owner_email = (
+        f"      <itunes:email>{html.escape(PODCAST_OWNER_EMAIL)}</itunes:email>\n"
+        if PODCAST_OWNER_EMAIL else ""
+    )
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"
   xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"
@@ -372,8 +378,7 @@ def _rss_document(items: list[str]) -> str:
     <itunes:author>MikeCast</itunes:author>
     <itunes:owner>
       <itunes:name>MikeCast</itunes:name>
-      <itunes:email>michael.schwimmer@gmail.com</itunes:email>
-    </itunes:owner>
+{owner_email}    </itunes:owner>
     <itunes:image href="{SITE_BASE_URL}data/cover.png"/>
     <image>
       <url>{SITE_BASE_URL}data/cover.png</url>
@@ -434,6 +439,10 @@ def send_email(
     """Send the HTML briefing + podcast script + audio via Gmail SMTP."""
     if not GMAIL_APP_PASSWORD:
         logger.warning("GMAIL_APP_PASSWORD not set — skipping email.")
+        return False
+    if not (GMAIL_FROM and GMAIL_TO):
+        logger.error("GMAIL_FROM / GMAIL_TO not set — skipping email. Set them in "
+                     "~/.profile locally or in the ECS task def's environment in prod.")
         return False
 
     msg = MIMEMultipart("mixed")
@@ -511,13 +520,15 @@ def send_newsletter_broadcast(html_body: str) -> str | None:
         resend.api_key = RESEND_API_KEY
 
         full_html = html_body + _subscribe_html_block() + _NEWSLETTER_FOOTER
-        created = resend.Broadcasts.create({
+        params = {
             "audience_id": RESEND_AUDIENCE_ID,
             "from": RESEND_FROM,
-            "reply_to": RESEND_REPLY_TO,
             "subject": f"MikeCast — {TODAY_DISPLAY}",
             "html": full_html,
-        })
+        }
+        if RESEND_REPLY_TO:
+            params["reply_to"] = RESEND_REPLY_TO
+        created = resend.Broadcasts.create(params)
         broadcast_id = created.get("id") if isinstance(created, dict) else getattr(created, "id", None)
         if not broadcast_id:
             logger.error("Newsletter broadcast create returned no id: %r", created)

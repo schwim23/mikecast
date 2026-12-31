@@ -42,8 +42,11 @@ GMAIL_APP_PASSWORD = (
     os.environ.get("GMAIL_APP_PASSWORD", "")
     .replace("\\n", "").replace("\n", "").strip()
 )
-GMAIL_FROM = os.environ.get("GMAIL_FROM", "prometheusagent23@gmail.com")
-GMAIL_TO   = os.environ.get("GMAIL_TO",   "michael.schwimmer@gmail.com")
+# No defaults: addresses come from the environment only (~/.profile locally, the
+# ECS task def's environment in prod), so no personal address sits in public code.
+# mc_deliver.send_email skips the send with an error if either is unset.
+GMAIL_FROM = os.environ.get("GMAIL_FROM", "").strip()
+GMAIL_TO   = os.environ.get("GMAIL_TO",   "").strip()
 
 # Resend — daily email newsletter broadcast to confirmed subscribers (optional;
 # the broadcast is skipped gracefully when RESEND_API_KEY / RESEND_AUDIENCE_ID
@@ -51,7 +54,11 @@ GMAIL_TO   = os.environ.get("GMAIL_TO",   "michael.schwimmer@gmail.com")
 RESEND_API_KEY     = os.environ.get("RESEND_API_KEY", "")
 RESEND_AUDIENCE_ID = os.environ.get("RESEND_AUDIENCE_ID", "")
 RESEND_FROM        = os.environ.get("RESEND_FROM", "MikeCast <mike@mikecast.io>")
-RESEND_REPLY_TO    = os.environ.get("RESEND_REPLY_TO", "michael.schwimmer@gmail.com")
+RESEND_REPLY_TO    = os.environ.get("RESEND_REPLY_TO", "").strip()   # omitted from the broadcast when unset
+
+# Podcast owner email in feed.xml (<itunes:email>; Apple/Spotify use it to verify
+# ownership). Falls back to GMAIL_TO so the feed doesn't change when only that is set.
+PODCAST_OWNER_EMAIL = os.environ.get("PODCAST_OWNER_EMAIL", "").strip() or GMAIL_TO
 
 # ElevenLabs — 3-voice podcast (Mike = host, Elizabeth = tech/biz, Jesse = sports)
 ELEVENLABS_API_KEY         = os.environ.get("ELEVENLABS_API_KEY", "")
@@ -89,9 +96,10 @@ DD_SITE    = os.environ.get("DD_SITE", "datadoghq.com")
 # no code deploy needed. A reel-build failure always falls back to the card.
 SOCIAL_MEDIA_KIND = os.environ.get("SOCIAL_MEDIA_KIND", "card").strip().lower()
 
-# CloudFront distribution that fronts mikecast.io (used for cache invalidation
-# after editing/republishing a past episode). Defaults to the live distribution.
-CLOUDFRONT_DIST_ID = os.environ.get("CLOUDFRONT_DIST_ID", "EFNQM31KQHY56")
+# CloudFront distribution that fronts mikecast.io (cache invalidation for
+# manifest.json after each run and after editing/republishing an episode or special).
+# Set in the ECS task def's environment; when unset, invalidation is skipped with a log line.
+CLOUDFRONT_DIST_ID = os.environ.get("CLOUDFRONT_DIST_ID", "").strip()
 
 # Anthropic — Claude for the CrewAI writing crew (required when running --crew)
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
@@ -278,7 +286,7 @@ SPORTS_TRUSTED_SOURCES: set[str] = {
 }
 
 REDDIT_USER_AGENT = (
-    "MikeCast/2.0 (personal news briefing bot; contact: prometheusagent23@gmail.com)"
+    f"MikeCast/2.0 (personal news briefing bot; contact: {GMAIL_FROM or 'https://mikecast.io'})"
 )
 
 # Articles kept after scoring, across all categories (each category gets >=3).

@@ -30,7 +30,7 @@ the value is read from **SSM Parameter Store** under `SSM_PREFIX` (default
 | `RESEND_AUDIENCE_ID` | SSM `/mikecast/RESEND_AUDIENCE_ID` (String) | "MikeCast Daily" audience id |
 | `SIGNUP_HMAC_SECRET` | SSM `/mikecast/SIGNUP_HMAC_SECRET` (SecureString) | token signing key |
 | `RESEND_FROM` | env | sender, e.g. `MikeCast <mike@mikecast.io>` |
-| `RESEND_REPLY_TO` | env | reply-to, e.g. `michael.schwimmer@gmail.com` |
+| `RESEND_REPLY_TO` | env | reply-to, e.g. `you@example.com` (no reply-to when unset) |
 | `SITE_BASE_URL` | env | `https://mikecast.io` (redirect target) |
 | `CONFIRM_BASE_URL` | env | public base URL of THIS function (Function URL or custom domain). The confirm link is `${CONFIRM_BASE_URL}/confirm?t=…`. |
 | `ALLOW_ORIGIN` | env | CORS origin (defaults to `SITE_BASE_URL`) |
@@ -53,7 +53,7 @@ aws ssm put-parameter --name /mikecast/SIGNUP_HMAC_SECRET --type SecureString --
 aws lambda update-function-configuration \
   --function-name mikecast-newsletter-signup \
   --handler handler.handler --runtime python3.12 --timeout 15 \
-  --environment "Variables={RESEND_FROM=MikeCast <mike@mikecast.io>,RESEND_REPLY_TO=michael.schwimmer@gmail.com,SITE_BASE_URL=https://mikecast.io}" \
+  --environment "Variables={RESEND_FROM=MikeCast <mike@mikecast.io>,RESEND_REPLY_TO=you@example.com,SITE_BASE_URL=https://mikecast.io}" \
   --region us-east-1
 
 # 4. Create a Function URL with CORS for https://mikecast.io

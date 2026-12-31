@@ -175,7 +175,7 @@ Mike wants the click-through hands-on rep specifically.
 ## 7. Phase 6 — AWS integration (near-zero effort, good breadth)
 
 Connect Datadog's AWS integration via a read-only IAM role (standard Datadog-provided CloudFormation
-template) to auto-pull CloudWatch metrics for S3 (`mikecast-io-data`), CloudFront (`EFNQM31KQHY56`),
+template) to auto-pull CloudWatch metrics for S3 (`mikecast-io-data`), CloudFront (`<DIST_ID>`),
 ECS, and EventBridge — no application code. Rounds out "cloud integration configuration" as a
 resume-able skill with almost no build time.
 

@@ -153,12 +153,13 @@ ENV_DOCS: dict[str, tuple[str, str]] = {
     "NYTAPIKEY": ("Yes", "NYT Top Stories + Article Search"),
     "OPENAI_API_KEY": ("Yes", "OpenAI scorer/helper models (scoring, clustering, enrichment, merge/repeat filters, grounding) + OpenAI TTS fallback"),
     "GMAIL_APP_PASSWORD": ("Yes", "Gmail SMTP (16-digit app password)"),
-    "GMAIL_FROM": ("Yes", "Sender address"),
-    "GMAIL_TO": ("Yes", "Recipient address"),
+    "GMAIL_FROM": ("Yes", "Sender address (no default; prod: task def `environment`, checked by `deploy.yml`)"),
+    "GMAIL_TO": ("Yes", "Recipient address (no default; prod: task def `environment`, checked by `deploy.yml`)"),
     "RESEND_API_KEY": ("No", "Resend key — enables the daily email newsletter broadcast"),
     "RESEND_AUDIENCE_ID": ("No", 'Resend "MikeCast Daily" audience id (required with the key)'),
     "RESEND_FROM": ("No", "Newsletter sender"),
-    "RESEND_REPLY_TO": ("No", "Newsletter reply-to"),
+    "RESEND_REPLY_TO": ("No", "Newsletter reply-to (left off the broadcast when unset)"),
+    "PODCAST_OWNER_EMAIL": ("No", "`<itunes:email>` in feed.xml; falls back to `GMAIL_TO`"),
     "ELEVENLABS_API_KEY": ("No", "3-voice audio (Mike/Elizabeth/Jesse)"),
     "ELEVENLABS_VOICE_MIKE": ("No", "ElevenLabs voice ID"),
     "ELEVENLABS_VOICE_ELIZABETH": ("No", "ElevenLabs voice ID"),
@@ -173,7 +174,7 @@ ENV_DOCS: dict[str, tuple[str, str]] = {
     "DD_API_KEY": ("No", "Datadog OTLP tracing (`mc_tracing.py`) + run metrics (`mc_metrics.py`); both no-op when unset"),
     "DD_SITE": ("No", "Datadog site"),
     "SOCIAL_MEDIA_KIND": ("No", "`card` or `reel` (the prod task def sets `reel`)"),
-    "CLOUDFRONT_DIST_ID": ("No", "CloudFront distribution invalidated by `mc_edit.py` after a republish"),
+    "CLOUDFRONT_DIST_ID": ("Prod", "CloudFront distribution invalidated for manifest.json after each run and by `mc_edit.py` / specials after a republish; no default (prod: task def `environment`, checked by `deploy.yml`)"),
     "ANTHROPIC_API_KEY": ("Crew only", "Claude for the writing crew, patcher and social copywriter. Locally lives in git-ignored `mikecast/.env` (loaded by `mc_config.py` via python-dotenv), NOT `~/.profile` — a globally exported key forces Claude Code onto API-key auth. Prod gets it from SSM via the task def."),
     "CLAUDE_WRITER_MODEL": ("No", "LiteLLM model for writers, section patcher, social copywriter"),
     "OPENAI_SCORER_MODEL": ("No", "LiteLLM model for article scorer, duplicate-merge/repeat-event filters, grounding check"),
@@ -182,8 +183,9 @@ ENV_DOCS: dict[str, tuple[str, str]] = {
     "S3_BUCKET": ("Prod", "Enables S3 output mode; set in the task def (`mikecast-io-data`), unset locally"),
 }
 
-# Defaults not worth printing (personal addresses / account ids live in code, not docs).
-HIDE_DEFAULT = {"GMAIL_FROM", "GMAIL_TO", "RESEND_REPLY_TO", "CLOUDFRONT_DIST_ID"}
+# Defaults not worth printing. Empty since personal addresses and account ids
+# moved out of the code (2026-12-31); keep any new one out of the code too.
+HIDE_DEFAULT: set[str] = set()
 
 MODEL_ROLES = [
     ("HTML / single-voice / 3-voice writers + section patcher + social copywriter", "CLAUDE_WRITER_MODEL"),
