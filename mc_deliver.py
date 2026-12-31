@@ -37,6 +37,7 @@ from mc_config import (
 )
 from mc_generate import generate_episode_description
 from mc_utils import _atomic_write_json, invalidate_cloudfront
+from publish_special import special_feed_items
 
 logger = logging.getLogger("mikecast")
 
@@ -255,6 +256,13 @@ def generate_rss_feed() -> None:
 
             items.append(_rss_item(episode_num, date_display, date_str, audio_url, file_size,
                                    duration_secs, pub_date, description, subtitle))
+
+        # One-off specials live outside the daily YYYY-MM-DD.json files, so add
+        # them on every rebuild or the next daily run would drop them.
+        try:
+            items = special_feed_items() + items
+        except Exception as exc:
+            logger.warning("Could not add specials to the feed: %s", exc)
 
         rss = _rss_document(items)
         s3_upload_text(S3_BUCKET, "data/feed.xml", rss, content_type="application/rss+xml; charset=utf-8", cache_control="no-cache")

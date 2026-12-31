@@ -393,6 +393,11 @@ def _run_steps_9_and_10(html, single_voice_script, conversational_script, top_ar
 # ---------------------------------------------------------------------------
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "--special":
+        # One-off specials (render / publish / email) — never the daily pipeline.
+        from publish_special import main as special_main
+        special_main(sys.argv[2:])
+        return
     force = "--force" in sys.argv
     resend = "--resend" in sys.argv
     use_crew = "--crew" in sys.argv

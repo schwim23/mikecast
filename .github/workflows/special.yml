@@ -1,0 +1,69 @@
+name: MikeCast special
+
+# Runs one step of publish_special.py on ECS, where the ElevenLabs, S3 and Resend
+# keys already live. Manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "Step to run"
+        type: choice
+        options: [render-test, render, publish, email-preview, email-schedule]
+      send_at:
+        description: "email-schedule only, e.g. 2026-12-31T09:00:00-05:00"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mikecast-special
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Run on ECS
+        env:
+          STEP: ${{ inputs.step }}
+          SEND_AT: ${{ inputs.send_at }}
+        run: |
+          set -euo pipefail
+          case "$STEP" in
+            render-test)    ARGS='["--special","render","--test"]' ;;
+            render)         ARGS='["--special","render"]' ;;
+            publish)        ARGS='["--special","--yes","publish"]' ;;
+            email-preview)  ARGS='["--special","email-preview"]' ;;
+            email-schedule) ARGS=$(jq -cn --arg at "$SEND_AT" '["--special","--yes","email-schedule",$at]') ;;
+          esac
+          # An image without --special would ignore it and regenerate today's episode,
+          # so only run the image built from this exact commit.
+          IMAGE=$(aws ecs describe-task-definition --task-definition mikecast \
+            --query 'taskDefinition.containerDefinitions[0].image' --output text)
+          if [ "${IMAGE##*:}" != "$GITHUB_SHA" ]; then
+            echo "Deployed image is not this commit. Let 'Deploy to ECS' finish, then rerun."
+            exit 1
+          fi
+          OVERRIDES=$(jq -cn --argjson c "$ARGS" '{containerOverrides:[{name:"mikecast",command:$c}]}')
+          TASK=$(aws ecs run-task --cluster mikecast --task-definition mikecast \
+            --launch-type FARGATE --count 1 --overrides "$OVERRIDES" \
+            --network-configuration 'awsvpcConfiguration={subnets=[subnet-086fe88cca1a9de84],securityGroups=[sg-0b075c1eea308976b],assignPublicIp=ENABLED}' \
+            --query 'tasks[0].taskArn' --output text)
+          echo "Task: $TASK"
+          for _ in $(seq 160); do
+            STATUS=$(aws ecs describe-tasks --cluster mikecast --tasks "$TASK" --query 'tasks[0].lastStatus' --output text)
+            [ "$STATUS" = STOPPED ] && break
+            sleep 15
+          done
+          CODE=$(aws ecs describe-tasks --cluster mikecast --tasks "$TASK" --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "Status $STATUS, exit code $CODE"
+          [ "$STATUS" = STOPPED ] && [ "$CODE" = 0 ]

@@ -281,6 +281,7 @@ mikecast/
 ├── mc_social.py              # X + Instagram posting: card/reel, orchestrator, CLI (Step 11)
 ├── mc_video.py               # Shared 9:16 reel renderer (captioned video) — used by mc_social + mc_ad
 ├── mc_ad.py                  # Standalone 30s promo video CLI (uses the mc_video engine)
+├── publish_special.py        # One-off specials: render, publish, email (scripts in specials/)
 ├── mc_edit.py                # Edit/republish a past episode + delete/repost its social posts
 ├── mc_utils.py               # Shared helpers (HTTP, JSON, S3 I/O, text similarity, CloudFront invalidation)
 ├── mc_metrics.py             # Datadog custom run metrics (one batched POST per run; no-op without DD_API_KEY)
@@ -702,6 +703,10 @@ mc_edit.py delete-social --date 2026-07-01 [--only x]
 ```
 
 Edits preserve `episode_num`/`audio_file` and stamp `edited_at`. X reposts delete-then-repost via the API; Instagram has no delete API, so `repost-social`/`delete-social` prompt you to remove the old post in the app first.
+
+### One-Off Specials
+
+One-off specials (scripts in `specials/`) are rendered, published and emailed with `publish_special.py`, or from Actions with the "MikeCast special" workflow: `render-test`, `render` (unlisted URL), `publish`, `email-preview`, `email-schedule`.
 
 ### Generating a YouTube Episode
 
