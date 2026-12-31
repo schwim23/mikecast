@@ -140,14 +140,13 @@ def _stamp_mp3_duration(path: Path) -> None:
 def _normalize_loudness(path: Path, target_lufs: float = -16.0) -> None:
     """
     Normalize the MP3 at *path* to *target_lufs* (default −16 LUFS, the
-    Apple Podcasts / Spotify podcast standard) using ffmpeg's two-pass
-    loudnorm filter. Replaces the file in place. Logs a warning and returns
-    without modifying the file if ffmpeg is unavailable or fails — never
-    blocks delivery.
+    Apple Podcasts / Spotify podcast standard) using ffmpeg. Replaces the file
+    in place. Logs a warning and returns without modifying the file if ffmpeg
+    is unavailable or fails — never blocks delivery.
 
     Two-pass approach:
       Pass 1: measure actual integrated loudness, true peak, LRA.
-      Pass 2: apply linear gain using measured values for accurate normalization.
+      Pass 2: apply that gain, with a limiter on the few peaks that would exceed -1.9 dBFS.
     """
     try:
         # Pass 1: measure loudness stats
@@ -174,26 +173,26 @@ def _normalize_loudness(path: Path, target_lufs: float = -16.0) -> None:
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False, dir=path.parent) as tmp:
             tmp_path = Path(tmp.name)
         try:
-            af = (
-                f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11"
-                f":measured_I={stats['input_i']}"
-                f":measured_TP={stats['input_tp']}"
-                f":measured_LRA={stats['input_lra']}"
-                f":measured_thresh={stats['input_thresh']}"
-                f":offset={stats['target_offset']}"
-                f":linear=true:print_format=summary"
-            )
-            subprocess.run(
-                ["ffmpeg", "-hide_banner", "-y", "-i", str(path), "-af", af,
-                 # CBR 128k @ 44.1kHz — this is the final encode of the shipped
-                 # episode, so it must stay constant-bitrate (see
-                 # _concat_mp3_segments docstring re: Spotify tail-replay).
-                 "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100",
-                 str(tmp_path)],
-                capture_output=True,
-                check=True,
-                timeout=180,
-            )
+            gain = target_lufs - float(stats["input_i"])
+            # A plain gain keeps every relative level. loudnorm falls back to a dynamic mode
+            # and lands low (-17.4 LUFS on 2026-12-30) when peaks would pass its ceiling, so
+            # catch only those peaks with a limiter, then make up what the limiter took off.
+            for attempt in range(2):
+                proc = subprocess.run(
+                    ["ffmpeg", "-hide_banner", "-y", "-i", str(path), "-af",
+                     f"volume={gain:.2f}dB,alimiter=limit=0.8:attack=5:release=60:level=disabled,"
+                     "ebur128=framelog=quiet",
+                     # CBR 128k @ 44.1kHz — this is the final encode of the shipped
+                     # episode, so it must stay constant-bitrate (see
+                     # _concat_mp3_segments docstring re: Spotify tail-replay).
+                     "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100",
+                     str(tmp_path)],
+                    capture_output=True, text=True, check=True, timeout=180)
+                got = re.findall(r"I:\s+(-?[\d.]+) LUFS", proc.stderr)
+                short = target_lufs - float(got[-1]) if got else 0.0
+                if attempt or abs(short) < 0.4:
+                    break
+                gain += max(-3.0, min(3.0, short * 1.5))
             tmp_path.replace(path)
             logger.info("Loudness normalized to %.1f LUFS: %s", target_lufs, path.name)
         except Exception:

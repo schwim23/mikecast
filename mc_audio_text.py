@@ -125,7 +125,8 @@ def compare(script: str, heard: str) -> list[dict]:
     Differences between *script* and *heard*, worst first.
 
     Each item: kind (missing | extra | repeated | changed), severity
-    (error | warning), expected, heard, and position (start | middle | end).
+    (error | warning), expected, heard, position (start | middle | end) and span
+    (indices into tokens(script)).
     """
     want, got = tokens(script), tokens(heard)
     issues: list[dict] = []
@@ -149,7 +150,8 @@ def compare(script: str, heard: str) -> list[dict]:
                    (kind in ("missing", "extra") and pos != "middle") or
                    any(w.isdigit() for w in exp))
         issues.append({"kind": kind, "severity": "error" if serious else "warning",
-                       "expected": " ".join(exp), "heard": " ".join(act), "position": pos})
+                       "expected": " ".join(exp), "heard": " ".join(act), "position": pos,
+                       "span": (a0, a1)})
     return sorted(issues, key=lambda i: i["severity"] != "error")
 
 

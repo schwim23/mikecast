@@ -53,6 +53,16 @@ class TestTail:
         qa.trim_edges(c)
         assert c.actions and not c.issues
 
+    def test_hum_that_stops_dead_before_the_end_is_rerendered(self):
+        """Four of these survived the first corrected render (110-170 ms, then silence)."""
+        x = np.concatenate([speech(), quiet(0.05), tone(0.16, 0.25), quiet(0.04)])
+        assert qa.check_tail(x)[0] == "cut_off"
+
+    def test_real_last_syllable_that_fades_is_kept(self):
+        syllable = tone(0.18) * np.linspace(1, 0.02, int(0.18 * SR)) ** 1.5
+        x = np.concatenate([speech(), quiet(0.05), syllable, quiet(0.04)]).astype(np.float32)
+        assert qa.check_tail(x)[0] == "clean"
+
     def test_long_last_syllable_is_rerendered_not_cut(self):
         """'a lot of work here' lost its 'here' when anything after a dip was cut."""
         x = np.concatenate([speech(), tone(0.18)])
@@ -201,3 +211,26 @@ def test_qa_can_be_switched_off(tmp_path, monkeypatch):
          patch.object(mc_audio, "_normalize_loudness"), patch.object(mc_audio, "_stamp_mp3_duration"), \
          patch.object(mc_audio, "_publish_qa_report"):
         assert mc_audio._produce_episode([("MIKE", "a", False)], lambda i: b"x", tmp_path / "e.mp3")
+
+
+class TestEpisodeCheck:
+    """Whisper skipped a line that was there when given the full 15-minute file (2026-12-30)."""
+    LINES = ["And then game four happens, and I still can't believe it.", "They're down twenty-nine points that night."]
+
+    def run(self, replies):
+        clips = [clip(speech(2), t, s, i) for i, (s, t) in enumerate(zip(["MIKE", "JESSE"], self.LINES))]
+        clips[1].start, clips[0].gap_after = 2.4, 0.3
+        x = np.concatenate([clips[0].audio, np.zeros(int(2.4 * SR) - len(clips[0].audio), np.float32), clips[1].audio])
+        with patch.object(qa, "decode", return_value=x), patch.object(qa, "encode", return_value=b"m"), \
+             patch.object(qa, "measure_loudness", return_value={"lufs": -16.0, "true_peak_db": -1.8}), \
+             patch.object(qa, "transcribe", side_effect=[{"text": t} for t in replies]):
+            path = type("P", (), {"read_bytes": lambda self: b""})()
+            return qa.check_episode(path, " ".join(self.LINES), clips)
+
+    def test_line_heard_on_second_listen_is_cleared(self):
+        out = self.run([self.LINES[1], self.LINES[0]])
+        assert out["issues"] == [] and out["turns_cleared"] == 1
+
+    def test_line_really_missing_is_reported(self):
+        out = self.run([self.LINES[1], ""])
+        assert [i["kind"] for i in out["issues"]] == ["episode_missing"]

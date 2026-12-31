@@ -133,6 +133,20 @@ def _fade(x: np.ndarray, ms_in: float = 4, ms_out: float = 12) -> np.ndarray:
 # Clip edges: stray sounds and cut-off endings
 # ---------------------------------------------------------------------------
 
+def _stops_dead(x: np.ndarray) -> bool:
+    """True if the last sound drops at least 24 dB within 10 ms instead of fading out."""
+    hop = _WIN // 4                               # 2.5 ms steps
+    n = len(x) // hop
+    fine = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop) ** 2).mean(1)) + 1e-7) - speech_level(x)
+    loud = np.flatnonzero(fine > -26)
+    if not len(loud):
+        return False
+    k = loud[-1]
+    before = fine[max(0, k - 3):k + 1].max()
+    after = fine[k + 1:k + 6]
+    return len(after) == 0 or before - after[-1] >= 24
+
+
 def check_tail(x: np.ndarray, already_cut: bool = False) -> tuple[str, int]:
     """
     How the clip ends: ("clean" | "stray" | "cut_off", sample to cut at).
@@ -165,10 +179,19 @@ def check_tail(x: np.ndarray, already_cut: bool = False) -> tuple[str, int]:
     abrupt = not already_cut and last > _ABRUPT_DB
     if best is not None:
         event = x[(best + 1) * _WIN:end * _WIN]
+        secs, peak, low = len(event) / SR, db[best + 1:end].max(), _low_band_share(event)
         # Quiet releases ("lis-t", "forge-t") are real speech; a thump is loud and low.
-        thump = db[best + 1:end].max() > -14 and _low_band_share(event) > 0.8
-        if len(event) / SR <= _CUT_MAX_SECS and (abrupt or thump):
+        thump = peak > -14 and low > 0.8
+        # A hum that stops dead while a voice would fade: at 110-170 ms it is as long as a
+        # real syllable ("...friend's house. uh", 2026-12-30), so only its ending gives it away.
+        ev = db[best + 1:end]
+        held = np.flatnonzero(ev > peak - 6)      # still at full level when it stops
+        hum = (peak > -20 and low > 0.6 and len(held) >= 4 and _stops_dead(x)
+               and np.flatnonzero(ev > peak - 20)[-1] - held[-1] <= 2)
+        if secs <= _CUT_MAX_SECS and (abrupt or thump or hum):
             return "stray", best * _WIN + _WIN // 2
+        if hum:
+            return "cut_off", whole
     return ("cut_off" if abrupt else "clean"), whole
 
 
@@ -444,7 +467,7 @@ def check_episode(path: Path, script_text: str, clips: list[Clip]) -> dict:
     x = decode(path)
     out["duration_secs"] = round(len(x) / SR, 1)
     out.update(measure_loudness(path))
-    if out["lufs"] is not None and abs(out["lufs"] + 16) > 1.5:
+    if out["lufs"] is not None and abs(out["lufs"] + 16) > 1.0:
         out["issues"].append({"kind": "loudness", "severity": "error", "detail": f"{out['lufs']} LUFS, target -16"})
     if out["true_peak_db"] is not None and out["true_peak_db"] > -0.5:
         out["issues"].append({"kind": "peak", "severity": "warning", "detail": f"true peak {out['true_peak_db']} dB"})
@@ -464,8 +487,29 @@ def check_episode(path: Path, script_text: str, clips: list[Clip]) -> dict:
         long_ones = [d for d in diffs if max(len(d["expected"].split()), len(d["heard"].split())) >= 4]
         out["words_scripted"] = len(text_qa.tokens(script_text))
         out["word_differences"] = len(diffs)
-        out["issues"] += [{"kind": f"episode_{d['kind']}", "severity": "error",
-                           "detail": f"script {d['expected'][:120]!r}, heard {d['heard'][:120]!r}"} for d in long_ones]
+        # Whisper sometimes skips a whole line in a long file. Listen to just the turns
+        # involved before believing it.
+        owner = [c for c in clips for _ in text_qa.tokens(c.text)]
+        recheck: dict[int, Clip] = {}
+        for d in long_ones:
+            a, b = d["span"]
+            for c in owner[max(0, a):max(a + 1, b)]:
+                recheck[c.index] = c
+        cleared = set()
+        for c in list(recheck.values())[:12]:
+            part = x[max(0, int((c.start - 0.05) * SR)):int((c.start + len(c.audio) / SR + 0.05) * SR)]
+            again = transcribe(encode(part))
+            if again and not any(d["severity"] == "error" for d in text_qa.compare(c.text, again["text"])):
+                cleared.add(c.index)
+        out["turns_rechecked"], out["turns_cleared"] = len(recheck), len(cleared)
+        for d in long_ones:
+            a, b = d["span"]
+            involved = {c.index: c for c in owner[max(0, a):max(a + 1, b)]}
+            if involved and set(involved) <= cleared:
+                continue
+            at = min((c.start for c in involved.values()), default=0.0)
+            out["issues"].append({"kind": f"episode_{d['kind']}", "severity": "error", "at": round(at, 1),
+                                  "detail": f"script {d['expected'][:120]!r}, heard {d['heard'][:120]!r}"})
     return out
 
 
