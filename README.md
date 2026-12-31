@@ -706,7 +706,7 @@ Edits preserve `episode_num`/`audio_file` and stamp `edited_at`. X reposts delet
 
 ### One-Off Specials
 
-One-off specials (scripts in `specials/`) are rendered, published and emailed with `publish_special.py`, or from Actions with the "MikeCast special" workflow: `render-test`, `render` (unlisted URL), `publish`, `email-preview`, `email-schedule`.
+One-off specials (scripts in `specials/`) are rendered, published and emailed with `publish_special.py`, or from Actions with the "MikeCast special" workflow: `render-test`, `render` (unlisted URL), `tts-ab` (compare TTS settings), `publish`, `email-preview`, `email-schedule`.
 
 ### Generating a YouTube Episode
 

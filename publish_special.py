@@ -7,6 +7,7 @@ daily job uses (ELEVENLABS_*, S3_BUCKET, AWS credentials, RESEND_*).
 
   python publish_special.py render --test     first ~8 lines only, to check both voices
   python publish_special.py render            full episode
+  python publish_special.py tts-ab            diagnostic: same lines with and without next_text
   python publish_special.py publish           audio + web page + RSS feed go live
   python publish_special.py email-preview     sends the email to you only
   python publish_special.py email-schedule 2026-12-31T09:00:00-05:00
@@ -154,6 +155,46 @@ def cmd_render(test: bool):
     print(f"Done: {out}\nListen to it all before you publish. Watch the log for DROPPING lines.")
 
 
+def cmd_tts_ab():
+    """Render the same lines with and without `next_text`; upload raw clips to compare."""
+    import base64
+    import requests
+    import mc_config as c
+    from mc_audio import _TTS_CONTEXT_CHARS, _tts_normalize
+    from mc_generate import parse_conversational_script
+    from mc_utils import s3_save_json, s3_upload_file
+    segs = [(s, _tts_normalize(t)) for s, t in
+            parse_conversational_script(SCRIPT.read_text(encoding="utf-8"))]
+    voices = {"MIKE": c.ELEVENLABS_VOICE_MIKE, "JESSE": c.ELEVENLABS_VOICE_JESSE}
+    # Short and medium lines, spread over the script: cheap, and where bleed was heard.
+    picks = [i for i, (_, t) in enumerate(segs[:-1]) if len(t) < 170][::3][:20]
+    out, manifest = Path(c.DATA_DIR) / "tts-ab", []
+    out.mkdir(parents=True, exist_ok=True)
+    for i in picks:
+        speaker, text = segs[i]
+        for mode in ("both", "prev"):
+            payload = {"text": text, "model_id": "eleven_multilingual_v2",
+                       "voice_settings": {"stability": 0.55, "similarity_boost": 0.75,
+                                          "style": 0.20, "use_speaker_boost": True}}
+            if i:
+                payload["previous_text"] = segs[i - 1][1][-_TTS_CONTEXT_CHARS:]
+            if mode == "both":
+                payload["next_text"] = segs[i + 1][1][:_TTS_CONTEXT_CHARS]
+            r = requests.post(
+                f"https://api.elevenlabs.io/v1/text-to-speech/{voices[speaker]}/with-timestamps",
+                json=payload, timeout=90,
+                headers={"xi-api-key": c.ELEVENLABS_API_KEY})
+            r.raise_for_status()
+            d = r.json()
+            name = f"{i:03d}_{mode}.mp3"
+            (out / name).write_bytes(base64.b64decode(d["audio_base64"]))
+            s3_upload_file(c.S3_BUCKET, f"data/tts-ab/{name}", out / name, content_type="audio/mpeg")
+            manifest.append({"i": i, "speaker": speaker, "mode": mode, "file": name, "text": text,
+                             "next": segs[i + 1][1][:80], "alignment": d.get("alignment")})
+    s3_save_json(c.S3_BUCKET, "data/tts-ab/manifest.json", manifest, cache_control="no-cache")
+    print(f"{len(manifest)} clips, {sum(len(m['text']) for m in manifest):,} characters.")
+
+
 def cmd_publish():
     from mc_config import DATA_DIR, S3_BUCKET
     if not S3_BUCKET:
@@ -242,6 +283,7 @@ def main(argv=None):
     p.add_argument("--yes", action="store_true", help="skip the confirmation prompts")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("render").add_argument("--test", action="store_true")
+    sub.add_parser("tts-ab")
     sub.add_parser("publish")
     sub.add_parser("email-preview")
     sub.add_parser("email-schedule").add_argument("at")
@@ -249,6 +291,8 @@ def main(argv=None):
     ASSUME_YES = a.yes
     if a.cmd == "render":
         cmd_render(a.test)
+    elif a.cmd == "tts-ab":
+        cmd_tts_ab()
     elif a.cmd == "publish":
         cmd_publish()
     elif a.cmd == "email-preview":

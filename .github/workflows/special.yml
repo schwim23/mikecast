@@ -8,7 +8,7 @@ on:
       step:
         description: "Step to run"
         type: choice
-        options: [render-test, render, publish, email-preview, email-schedule]
+        options: [render-test, render, tts-ab, publish, email-preview, email-schedule]
       send_at:
         description: "email-schedule only, e.g. 2026-12-31T09:00:00-05:00"
         required: false
@@ -41,6 +41,7 @@ jobs:
           case "$STEP" in
             render-test)    ARGS='["--special","render","--test"]' ;;
             render)         ARGS='["--special","render"]' ;;
+            tts-ab)         ARGS='["--special","tts-ab"]' ;;
             publish)        ARGS='["--special","--yes","publish"]' ;;
             email-preview)  ARGS='["--special","email-preview"]' ;;
             email-schedule) ARGS=$(jq -cn --arg at "$SEND_AT" '["--special","--yes","email-schedule",$at]') ;;
