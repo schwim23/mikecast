@@ -119,7 +119,7 @@ def web_page() -> str:
 <title>{_xml(TITLE)}</title>
 <meta name="description" content="The nine stories that shaped 2026, from MikeCast.">
 <meta property="og:title" content="{_xml(TITLE)}">
-<meta property="og:description" content="The nine stories that shaped 2026, in about 20 minutes.">
+<meta property="og:description" content="The nine stories that shaped 2026, in about 15 minutes.">
 <meta property="og:url" content="{page}">
 <meta property="og:image" content="{page.rsplit('/', 1)[0]}/cover.png">
 </head><body style="margin:0;background:#ffffff;">
