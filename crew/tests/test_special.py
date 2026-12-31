@@ -42,3 +42,29 @@ def test_feed_rebuild_keeps_specials(monkeypatch):
     mc_deliver.generate_rss_feed()
     dom = xml.dom.minidom.parseString(out["data/feed.xml"].encode())
     assert [g.firstChild.data for g in dom.getElementsByTagName("guid")] == ["mikecast-special-x"]
+
+
+class TestWebPage:
+    """The page is built from index.html, so it must keep the look of a dated edition."""
+
+    def test_uses_the_site_shell(self):
+        page = ps.web_page()
+        for part in ('class="header"', 'id="email-signup"', 'class="controls"', 'id="archive-select"',
+                     'href="style.css"', 'src="signup.js"', f'src="{ps.urls()[0]}"', "<base href="):
+            assert page.count(part) == 1, part
+        assert 'src="app.js"' not in page           # it would replace the special with today's briefing
+        assert "Loading briefing" not in page and "trending-card" not in page
+
+    def test_has_every_story_and_a_clean_script(self):
+        page = ps.web_page()
+        assert page.count("<h3>") == 9 and "<h3>1. Knicks in 5</h3>" in page
+        assert "{{" not in page and "[beat]" not in page and "I P O" not in page
+
+    def test_page_step_only_touches_the_page(self, monkeypatch):
+        sent = []
+        monkeypatch.setattr("mc_config.S3_BUCKET", "b")
+        monkeypatch.setattr(mc_utils, "s3_load_json", lambda b, k: META)
+        monkeypatch.setattr(mc_utils, "s3_upload_text", lambda b, k, t, **kw: sent.append(k))
+        monkeypatch.setattr(mc_utils, "invalidate_cloudfront", lambda *a: None)
+        ps.main(["page"])
+        assert sent == [f"data/{ps.PAGE_NAME}"]

@@ -9,6 +9,7 @@ daily job uses (ELEVENLABS_*, S3_BUCKET, AWS credentials, RESEND_*).
   python publish_special.py render            full episode
   python publish_special.py tts-ab            diagnostic: same lines with and without next_text
   python publish_special.py publish           audio + web page + RSS feed go live
+  python publish_special.py page              re-uploads only the web page
   python publish_special.py email-preview     sends the email to you only
   python publish_special.py email-schedule 2026-12-31T09:00:00-05:00
                                               schedules it to all subscribers
@@ -37,6 +38,9 @@ DESCRIPTION = (
     "out at Nvidia, the export ban on an AI model, the Fed's rate hikes, the "
     "midterms, and AI agents that pay. Plus the Artemis II trip around the Moon."
 )
+
+PUBLISHED = "December 30, 2026"
+EDITIONS = ("2026-12-30", "2026-12-31")   # daily briefings before and after, for Prev / Next
 
 HERE = Path(__file__).resolve().parent
 CONTENT = HERE / "specials" / SLUG
@@ -110,23 +114,106 @@ def body_html() -> str:
     return BODY.read_text(encoding="utf-8").replace("{{AUDIO_URL}}", urls()[0])
 
 
+def _briefing_html() -> str:
+    """The email's copy, restyled with the headings a daily briefing uses."""
+    body = BODY.read_text(encoding="utf-8")
+    text = lambda pat: re.search(pat, body, re.S).group(1).strip()
+    para = '<p style="color:#ccc;line-height:1.7;margin-bottom:12px;">{}</p>'.format
+    head = '<h2 style="color:#4fc3f7;">{}</h2>'.format
+    stories = re.findall(r"<p[^>]*><strong>\d+\. (.+?)\.?</strong> (.+?)</p>", body, re.S)
+    extra = text(r"<strong>And one that's just good:</strong> (.+?)</p>")
+    return "\n".join([
+        '<div style="text-align:center;border-bottom:2px solid #4fc3f7;"><h1>🎙️ MikeCast</h1>',
+        f'<p>{_xml(TITLE.replace("MikeCast ", "").replace(":", " —"))}</p></div>',
+        head(text(r"<h1[^>]*>(.+?)</h1>").upper()),
+        para(text(r"</h1>\s*<p[^>]*>(.+?)</p>")),
+        head("THE NINE STORIES"),
+        *(f"<h3>{i}. {title}</h3>\n{para(copy)}" for i, (title, copy) in enumerate(stories, 1)),
+        head("AND ONE THAT'S JUST GOOD"), para(extra[0].upper() + extra[1:]),
+        para(text(r"<p[^>]*>(Thanks for listening.+?)</p>") + "<br>Mike"),
+        para(text(r"<p[^>]*>(MikeCast is made with AI.+?)</p>")),
+    ])
+
+
+def _readable_script() -> str:
+    """The spoken script without render markers or letters spelled out for the voices."""
+    text = re.sub(r"\s*\[beat\]", "", SCRIPT.read_text(encoding="utf-8")).strip()
+    for spoken, written in (("I P O", "IPO"), ("U S", "US"), ("dot I O", ".io"), ("C E O", "CEO"), ("A I", "AI")):
+        text = re.sub(rf"\b{spoken}(s?)\b", rf"{written}\1", text)
+    return text.replace(" .io", ".io")
+
+
+def _nav_script() -> str:
+    """The edition bar, pointing at the daily briefings. The special sits between two of them."""
+    before, after = EDITIONS
+    return """<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const open = (d) => { window.location.href = d ? "./?date=" + d : "./"; };
+  const name = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US",
+    { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  $("date-picker").max = new Date().toLocaleDateString("en-CA");
+  $("btn-prev").onclick = () => open("BEFORE");
+  $("btn-next").onclick = () => open("AFTER");
+  $("btn-today").onclick = () => open("");
+  $("date-picker").onchange = (e) => { if (e.target.value) open(e.target.value); };
+  $("archive-select").onchange = (e) => { if (e.target.value) open(e.target.value); };
+  $("script-toggle").onclick = () => {
+    const show = $("script-content").style.display === "none";
+    $("script-content").style.display = show ? "block" : "none";
+    $("script-arrow").classList.toggle("open", show);
+  };
+  fetch("data/manifest.json").then((r) => r.json()).then((m) => {
+    for (const d of m.dates || []) $("archive-select").add(new Option(name(d), d));
+  }).catch(() => {});
+})();
+</script>""".replace("BEFORE", before).replace("AFTER", after)
+
+
 def web_page() -> str:
+    """
+    The special inside the site's own index.html, so it looks like any dated edition and
+    follows later design changes. A changed index.html fails test_special.py, not the page.
+    """
+    from mc_config import SITE_BASE_URL
     audio, page = urls()
-    player = (f'<div style="max-width:600px;margin:0 auto;padding:0 20px 24px;">'
-              f'<audio controls preload="none" style="width:100%" src="{audio}"></audio></div>')
-    return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_xml(TITLE)}</title>
-<meta name="description" content="The nine stories that shaped 2026, from MikeCast.">
-<meta property="og:title" content="{_xml(TITLE)}">
-<meta property="og:description" content="The nine stories that shaped 2026, in about 15 minutes.">
-<meta property="og:url" content="{page}">
-<meta property="og:image" content="{page.rsplit('/', 1)[0]}/cover.png">
-</head><body style="margin:0;background:#ffffff;">
-{body_html()}
-{player}
-</body></html>"""
+    html = (HERE / "index.html").read_text(encoding="utf-8")
+
+    def swap(old: str, new: str):
+        nonlocal html
+        if html.count(old) != 1:
+            die(f"index.html changed: expected one {old!r}.")
+        html = html.replace(old, new)
+
+    def drop(start: str, end: str):
+        nonlocal html
+        i = html.index(start)
+        html = html[:i] + html[html.index(end, i):]
+
+    swap("<title>MikeCast — Daily Briefing</title>", f"""<base href="{SITE_BASE_URL}">
+  <title>{_xml(TITLE)}</title>
+  <meta name="description" content="The nine stories that shaped 2026, from MikeCast.">
+  <meta property="og:title" content="{_xml(TITLE)}">
+  <meta property="og:description" content="The nine stories that shaped 2026, in about 15 minutes.">
+  <meta property="og:url" content="{page}">
+  <meta property="og:image" content="{SITE_BASE_URL}data/cover.png">
+  <link rel="canonical" href="{page}">""")
+    swap('<option value="">Archive &#9662;</option>', f'<option value="">{_xml(TITLE.split(": ")[1])} (special)</option>')
+    drop("<!-- Loading / Error -->", "<!-- Main Content -->")
+    drop("<!-- Trending card", "<!-- Podcast player card -->")
+    drop("<!-- Article links card -->", "<!-- Podcast Script (collapsible) -->")
+    swap('<main id="content" class="content" style="display:none;">', '<main id="content" class="content">')
+    swap("🎧 Today's Podcast", "🎧 Year in Review Podcast")
+    swap('id="podcast-meta"></span>', 'id="podcast-meta">2-Voice · MIKE · JESSE · ElevenLabs</span>')
+    swap('controls preload="metadata" style="display:none;"', f'controls preload="metadata" src="{audio}"')
+    swap("📰 Daily Briefing", "📰 Year in Review")
+    swap('<div id="briefing-html"></div>', f'<div id="briefing-html">\n{_briefing_html()}\n</div>')
+    swap('class="script-text"></pre>', f'class="script-text">{_xml(_readable_script())}</pre>')
+    i, j = html.index("<p>MikeCast &bull;"), html.index('<span id="footer-date">')
+    html = html[:i] + f"<p>{_xml(TITLE)} &bull; " + html[j:]     # the daily credits don't apply
+    swap('<span id="footer-date"></span>', f'<span id="footer-date">{PUBLISHED}</span>')
+    swap('<script src="app.js"></script>', _nav_script())
+    return html
 
 
 # ---- commands ------------------------------------------------------------------
@@ -206,6 +293,24 @@ def cmd_tts_ab():
     print(f"{len(manifest)} clips, {sum(len(m['text']) for m in manifest):,} characters.")
 
 
+def _upload_page():
+    from mc_config import CLOUDFRONT_DIST_ID, S3_BUCKET
+    from mc_utils import invalidate_cloudfront, s3_upload_text
+    s3_upload_text(S3_BUCKET, f"data/{PAGE_NAME}", web_page(),
+                   content_type="text/html; charset=utf-8", cache_control="no-cache")
+    invalidate_cloudfront(CLOUDFRONT_DIST_ID, [f"/data/{PAGE_NAME}"])
+
+
+def cmd_page():
+    """Update the page of a published special without touching its audio, feed or email."""
+    from mc_config import S3_BUCKET
+    from mc_utils import s3_load_json
+    if not S3_BUCKET or not s3_load_json(S3_BUCKET, META_KEY):
+        die("this special isn't published yet; run publish.")
+    _upload_page()
+    print(f"Page updated: {urls()[1]}")
+
+
 def cmd_publish():
     from mc_config import DATA_DIR, S3_BUCKET
     if not S3_BUCKET:
@@ -214,7 +319,7 @@ def cmd_publish():
     if not hasattr(mc_deliver, "special_feed_items"):
         die("mc_deliver.py isn't patched, so the feed would leave this episode out.")
     from mutagen.mp3 import MP3
-    from mc_utils import s3_load_json, s3_save_json, s3_upload_file, s3_upload_text
+    from mc_utils import s3_load_json, s3_save_json, s3_upload_file
     audio = Path(DATA_DIR) / AUDIO_NAME
     if not audio.exists():
         # ECS starts with an empty disk: fetch what render uploaded.
@@ -232,8 +337,7 @@ def cmd_publish():
             "Spotify and Apple pick it up from there.")
     old = s3_load_json(S3_BUCKET, META_KEY) or {}
     size = s3_upload_file(S3_BUCKET, f"data/{AUDIO_NAME}", audio, content_type="audio/mpeg")
-    s3_upload_text(S3_BUCKET, f"data/{PAGE_NAME}", web_page(),
-                   content_type="text/html; charset=utf-8", cache_control="no-cache")
+    _upload_page()
     meta = {**old, "slug": SLUG, "title": TITLE, "description": DESCRIPTION,
             "audio_file": AUDIO_NAME, "audio_bytes": size, "duration_secs": secs,
             "pub_date": old.get("pub_date") or format_datetime(datetime.now(timezone.utc), usegmt=True)}
@@ -298,6 +402,7 @@ def main(argv=None):
     sub.add_parser("render").add_argument("--test", action="store_true")
     sub.add_parser("tts-ab")
     sub.add_parser("publish")
+    sub.add_parser("page")
     sub.add_parser("email-preview")
     sub.add_parser("email-schedule").add_argument("at")
     a = p.parse_args(argv)
@@ -308,6 +413,8 @@ def main(argv=None):
         cmd_tts_ab()
     elif a.cmd == "publish":
         cmd_publish()
+    elif a.cmd == "page":
+        cmd_page()
     elif a.cmd == "email-preview":
         cmd_email_preview()
     else:
