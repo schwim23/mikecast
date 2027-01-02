@@ -175,6 +175,7 @@ Generated from source — edit the code, then run `python scripts/gen_docs.py`. 
 - **No personal addresses or AWS account ids in the public code** (2026-12-31, security step of the refactor plan). `GMAIL_FROM`, `GMAIL_TO`, `RESEND_REPLY_TO` and `CLOUDFRONT_DIST_ID` have no defaults in `mc_config.py`; prod sets them in the ECS task def's `environment`. `send_email` skips with an error when an address is missing, `invalidate_cloudfront` skips when the id is missing, `PODCAST_OWNER_EMAIL` (feed.xml `<itunes:email>`) falls back to `GMAIL_TO`, and the reply-to is left off when unset. `deploy.yml` looks up the account id with `aws sts get-caller-identity` (masked in the log) and stops before building when the task def lacks `GMAIL_FROM`, `GMAIL_TO` or `CLOUDFRONT_DIST_ID`, so a missing value can't reach the 6:30 AM run. Don't add such values back as defaults. Pinned by `crew/tests/test_no_personal_defaults.py`.
 - **The Docker image and CI install `requirements.lock`, not `requirements.txt`** (2027-01-02, first fix of the hardening plan). `requirements.txt` lists the direct dependencies, most without versions; before this every push to main rebuilt the image and could pull a new release of any of them into the next 6:30 AM run. `requirements.lock` pins every package, direct and transitive, resolved for Python 3.11 on linux/x86_64 (first generated as of the Dec 31 2026 deploy). After adding, removing or changing a line in `requirements.txt`, regenerate the lock with the `uv pip compile` command in its header and ship both in one commit. Pinned by `crew/tests/test_lockfile.py` (every direct requirement is in the lock, exact pins agree, `Dockerfile` and `deploy.yml` install the lock).
 - **Pull requests are gated by `.github/workflows/ci.yml`, and every Action is pinned to a commit SHA** (2027-01-02, second fix of the hardening plan). Before this the tests ran only inside `deploy.yml` on a push to main, where every code push also deploys, and Actions were pinned by movable tags like `@v4`. `ci.yml` runs `ruff check .` (rules in `ruff.toml`: syntax errors and undefined names only) and the test suite on each PR into main, plus a report-only `pip-audit` job on `requirements.lock`. Open changes as PRs and merge only when CI is green. Keep `uses:` lines as a 40-character SHA with the version in a trailing comment; `.github/dependabot.yml` opens weekly PRs to bump them. Pinned by `crew/tests/test_ci_workflows.py`.
+- **GitHub Actions signs in to AWS through OIDC, never a stored access key** (2027-01-02, third fix of the hardening plan). `deploy.yml` and `special.yml` use `role-to-assume` with the `AWS_DEPLOY_ROLE_ARN` secret and `id-token: write`; the subnet and security group come from the `MIKECAST_SUBNET_ID` and `MIKECAST_SECURITY_GROUP_ID` repo variables, and both workflows stop before touching AWS if either is empty. Don't add `aws-access-key-id` back to a workflow. Pinned by `crew/tests/test_aws_oidc.py`.
 
 ## Output Files
 
@@ -212,11 +213,12 @@ Every `git push` to `main` triggers the GitHub Actions workflow (`.github/workfl
 
 The `deploy` job only runs after the `test` job (`pytest crew/tests/`) passes, and a `deploy-ecs` concurrency group serializes deploys in push order. Pushes that change only `*.md` files skip the workflow; `workflow_dispatch` (Actions → "Deploy to ECS" → Run workflow, on `main`) redeploys manually. The next scheduled run (6:30 AM ET) will use the updated image automatically. No manual ECS steps needed.
 
-### Required GitHub Actions secrets
+### Required GitHub Actions secrets and variables
 
 These must be set at https://github.com/schwim23/mikecast/settings/secrets/actions:
-- `AWS_ACCESS_KEY_ID` — IAM user with ECR push + ECS task registration + EventBridge update permissions
-- `AWS_SECRET_ACCESS_KEY` — corresponding secret key
+- Secret `AWS_DEPLOY_ROLE_ARN` — IAM role that `deploy.yml` and `special.yml` assume through GitHub OIDC (no stored access key). Its trust policy allows only `repo:schwim23/mikecast:ref:refs/heads/main`; it needs ECR push, ECS task definition describe/register, `ecs:RunTask`/`DescribeTasks`, `scheduler:UpdateSchedule` and `iam:PassRole` on the task and scheduler roles
+- Variable `MIKECAST_SUBNET_ID` — subnet for the scheduled and special ECS tasks
+- Variable `MIKECAST_SECURITY_GROUP_ID` — security group for those tasks
 
 ### To deploy a change manually (without waiting for cron)
 

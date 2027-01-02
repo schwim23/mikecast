@@ -547,9 +547,9 @@ Push to `main` — that's it. The GitHub Actions workflow (`.github/workflows/de
 
 Deploys are serialized by a `deploy-ecs` concurrency group. Pushes that change only Markdown files skip the workflow entirely; to redeploy without a code change, use **Actions → Deploy to ECS → Run workflow** on `main`. The next 6:30 AM run will use the updated image. No manual AWS steps needed.
 
-**Prerequisite:** GitHub Actions secrets must be set at `Settings → Secrets → Actions`:
-- `AWS_ACCESS_KEY_ID`
-- `AWS_SECRET_ACCESS_KEY`
+**Prerequisite:** set these at `Settings → Secrets and variables → Actions`:
+- Secret `AWS_DEPLOY_ROLE_ARN`: the IAM role both workflows assume through GitHub OIDC (short-lived credentials per run, no stored access key). The role trusts only this repo's `main` branch.
+- Variables `MIKECAST_SUBNET_ID` and `MIKECAST_SECURITY_GROUP_ID`: the network for the scheduled and special ECS tasks.
 
 ### Running ECS manually
 
