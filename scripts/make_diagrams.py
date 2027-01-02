@@ -445,8 +445,6 @@ def aws() -> str:
     s.text(col[4], o + 30, "Catches logged errors only:", 11.5, "s")
     s.text(col[4], o + 46, "a task that never starts,", 11.5, "s")
     s.text(col[4], o + 62, "or is killed, sends nothing.", 11.5, "s")
-    # Drop this line once the log filter matches and the topic has a subscriber.
-    s.text(col[4], o + 78, "Not delivering yet (Jan 2027).", 11.5, "amber")
     y += h + GAP
 
     # Signup

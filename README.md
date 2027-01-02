@@ -541,7 +541,7 @@ The pipeline runs on **AWS ECS Fargate** — the only production environment.
 - **Website**: CloudFront serves `mikecast.io` from the S3 bucket
 - **Secrets**: every API key/credential lives in SSM Parameter Store and is injected via the task definition's `secrets`; the email addresses `GMAIL_FROM` and `GMAIL_TO` are stored there too. `S3_BUCKET`, `SOCIAL_MEDIA_KIND`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CLOUDFRONT_DIST_ID` are plain `environment` entries. The code has no defaults for the addresses or the CloudFront id, and `deploy.yml` refuses to deploy when the task definition lacks `GMAIL_FROM`, `GMAIL_TO` or `CLOUDFRONT_DIST_ID`. The workflow looks up the AWS account id at deploy time instead of keeping it in the YAML
 - **Observability**: CloudWatch Logs (`/ecs/mikecast`, forwarded to Datadog by a Lambda) + Datadog traces/metrics when `DD_API_KEY` is set
-- **Alerts**: the `mikecast-errors` alarm is meant to email through SNS after 3 ERROR lines in an hour. **Known gap (2027-01-02):** its log filter doesn't match the log format and the SNS topic has no subscriber, so nothing is sent. Even once fixed it only sees logged errors, not a task that never starts
+- **Alerts**: the `mikecast-errors` alarm emails through SNS after 3 `[ERROR]` or `[CRITICAL]` log lines in an hour. It only sees logged errors, so a task that never starts or is killed sends nothing
 
 ### Deploying code changes
 
