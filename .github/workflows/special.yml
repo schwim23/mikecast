@@ -66,7 +66,7 @@ jobs:
           OVERRIDES=$(jq -cn --argjson c "$ARGS" '{containerOverrides:[{name:"mikecast",command:$c}]}')
           TASK=$(aws ecs run-task --cluster mikecast --task-definition mikecast \
             --launch-type FARGATE --count 1 --overrides "$OVERRIDES" \
-            --network-configuration 'awsvpcConfiguration={subnets=[$SUBNET_ID],securityGroups=[$SECURITY_GROUP_ID],assignPublicIp=ENABLED}' \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNET_ID],securityGroups=[$SECURITY_GROUP_ID],assignPublicIp=ENABLED}" \
             --query 'tasks[0].taskArn' --output text)
           echo "Task: $TASK"
           for _ in $(seq 160); do

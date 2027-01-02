@@ -38,3 +38,13 @@ def test_scheduler_target_expands_the_network_ids():
     text = (ROOT / ".github/workflows/deploy.yml").read_text()
     assert '"Subnets": ["\'"$SUBNET_ID"\'"]' in text
     assert '"SecurityGroups": ["\'"$SECURITY_GROUP_ID"\'"]' in text
+
+
+def test_special_run_expands_the_network_ids():
+    # run-task's argument must be double-quoted: inside single quotes AWS would get
+    # the literal text "$SUBNET_ID" and every special run would fail.
+    text = (ROOT / ".github/workflows/special.yml").read_text()
+    assert (
+        '--network-configuration "awsvpcConfiguration={subnets=[$SUBNET_ID],'
+        'securityGroups=[$SECURITY_GROUP_ID],assignPublicIp=ENABLED}"'
+    ) in text
