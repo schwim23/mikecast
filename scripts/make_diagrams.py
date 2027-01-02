@@ -20,6 +20,7 @@ both GitHub themes. Output is deterministic (no timestamps) so the check is a pl
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from html import escape
 from pathlib import Path
@@ -129,7 +130,7 @@ class Svg:
         self.text(cx, y + 12.5, "Legend:", 11.5, "s")
         cx += 56
         cx += self.chip(cx, y, "model") + 8
-        self.text(cx, y + 12.5, "LLM call (default model)", 11.5, "s")
+        self.text(cx, y + 12.5, "AI model call (default)", 11.5, "s")
         cx += 158
         self.add(f'<rect x="{cx}" y="{y}" width="26" height="17" rx="5" class="box guard"/>')
         self.text(cx + 34, y + 12.5, "guard against stale or invented content", 11.5, "s")
@@ -154,6 +155,14 @@ def _short(model: str) -> str:
     return model.split("/", 1)[-1]
 
 
+def _stt_model() -> str:
+    """Default of MIKECAST_STT_MODEL in mc_audio_qa.py (the audio QA transcript)."""
+    m = re.search(r'"MIKECAST_STT_MODEL",\s*"([^"]+)"', (ROOT / "mc_audio_qa.py").read_text())
+    if not m:
+        raise g.DocsGenError("mc_audio_qa.py: MIKECAST_STT_MODEL default not found")
+    return m.group(1)
+
+
 def facts() -> dict:
     env = g.env_defaults("mc_config.py")
     return {
@@ -162,6 +171,8 @@ def facts() -> dict:
         "critic": _short(env["OPENAI_CRITIC_MODEL"]),
         "helper": _short(env["OPENAI_HELPER_MODEL"]),
         "grok": g.call_kwarg("mc_plan.py", "create", "model")[0],
+        "gpt": g.call_kwarg("mc_generate.py", "create", "model")[0],
+        "stt": _stt_model(),
         "top": g.module_const("mc_config.py", "TOP_ARTICLES_TOTAL"),
         "enrich": g.func_default("crew/research_crew.py", "run_research", "enrich_top_n"),
         "stale": g.call_kwarg("crew/research_crew.py", "filter_stale_articles", "max_age_days")[0],
@@ -198,28 +209,29 @@ def pipeline() -> str:
     # Step 0 — plan
     h = 74
     s.band(y, h, "STEP 0", "Plan")
-    s.box(X0, y + 10, 330, 54, "Search planner", ["live web + X search → queries per category"],
+    s.box(X0, y + 10, 330, 54, "Search planner", ["suggests queries + trending topics"],
           chip=f["grok"], stage="plan")
-    s.text(X0 + 350, y + 41, "Grok writes search queries and a trending-topics list; it is never "
-                             "used as a news source.", 11.5, "s")
+    s.text(X0 + 350, y + 41, "Optional: with no suggestions, the built-in static queries run alone. "
+                             "Never used as a news source.", 11.5, "s")
     flow(y + h, "dynamic queries + trending topics")
     y += h + GAP
 
-    # Steps 1–6 — research
+    # Steps 1–6 — research (all categories share one path; NY Sports gets an extra agent)
     h = 252
     s.band(y, h, "STEPS 1–6", "Research")
-    lane_w, bw, bh, gx = 704, 164, 88, 16
-    s.text(X0, y + 22, "Non-sports · procedural pipeline (crew/research_crew.py)", 11.5, "k")
-    sx = X0 + lane_w + 20
-    s.text(sx, y + 22, "NY Sports · CrewAI agents", 11.5, "k")
+    gx, bh = 16, 88
+    bw = (CW - 4 * gx) / 5
+    s.text(X0, y + 22, "All five categories take the same path", 11.5, "k")
     ra, rb = y + 34, y + 34 + bh + 24
-    xs = [X0 + i * (bw + gx) for i in range(4)]
+    xs = [X0 + i * (bw + gx) for i in range(5)]
     a = [
-        s.box(xs[0], ra, bw, bh, "Collect", ["NYT, RSS, HN, Reddit", "Google News · wires"], stage="collect"),
+        s.box(xs[0], ra, bw, bh, "Collect", ["NYT, RSS, HN, Reddit,", "ESPN, Google News,", "Reuters + AP"],
+              stage="collect"),
         s.box(xs[1], ra, bw, bh, "Dedupe", ["URLs + titles seen in", "the last 7 days"]),
-        s.box(xs[2], ra, bw, bh, "Drop old news", [f"stale >{f['stale']}d · undated", "future · resurfaced"],
+        s.box(xs[2], ra, bw, bh, "Drop old news", [f"over {f['stale']} days · undated", "future · resurfaced"],
               kind="guard"),
-        s.box(xs[3], ra, bw, bh, "Cluster", ["group near-duplicates"], chip=f["helper"]),
+        s.box(xs[3], ra, bw, bh, "Sports allowlist", ["NY Sports: trusted", "publishers only"], kind="guard"),
+        s.box(xs[4], ra, bw, bh, "Cluster", ["group near-duplicates"], chip=f["helper"]),
     ]
     b = [
         s.box(xs[0], rb, bw, bh, "Score & rank", ["per category, with", "trending boost"], chip=f["scorer"],
@@ -228,35 +240,34 @@ def pipeline() -> str:
               chip=f["scorer"], kind="guard"),
         s.box(xs[2], rb, bw, bh, "Drop re-reports", [f"last {f['lookback']} eps + similar", f"from {f['deep']}d; 2-of-3 vote"],
               chip=f["scorer"], kind="guard"),
-        s.box(xs[3], rb, bw, bh, "Select & enrich", [f"top {f['top']}, ≥3 per section", f"full text for top {f['enrich']}"],
+        s.box(xs[3], rb, bw, bh, "Select & enrich", [f"up to {f['top']}, ≥3 a section", f"full text for top {f['enrich']}"],
               chip=f["helper"]),
+        s.box(xs[4], rb, bw, bh, "NY Sports agent", ["checks ESPN scores,", "standings, injuries"],
+              chip=f["scorer"], stage="sports_research"),
     ]
     for row in (a, b):
         for (x1, y1, w1, h1), (x2, _, _, _) in zip(row, row[1:]):
             s.arrow([(x1 + w1 + 1, y1 + h1 / 2), (x2 - 1, y1 + h1 / 2)])
     # wrap from end of row a to start of row b
-    xa, ya, wa, ha = a[3]
+    xa, ya, wa, ha = a[-1]
     xb = b[0][0] + bw / 2
     mid = ya + ha + 12
     s.arrow([(xa + wa / 2, ya + ha), (xa + wa / 2, mid), (xb, mid), (xb, rb - 1)])
-    sw = X1 - sx
-    g1 = s.box(sx, ra, sw, bh, "Gatekeeper", ["SPORTS_TRUSTED_SOURCES allowlist", "drops aggregators (e.g. AOL)"],
-               kind="guard")
-    g2 = s.box(sx, rb, sw, bh, "NY Sports Researcher", ["ESPN box scores, standings,", "injuries (max 15 steps / 180s)"],
-               chip=f["scorer"], stage="sports_research")
-    s.arrow([(sx + sw / 2, ra + bh), (sx + sw / 2, rb - 1)])
-    flow(y + h, f"{f['top']} articles + verified ESPN facts")
+    flow(y + h, f"up to {f['top']} articles + ESPN facts, last scores and next games")
     y += h + GAP
 
     # Step 7 — prompt inputs
     h = 96
     s.band(y, h, "STEP 7 + FACTS", "Prompt inputs")
     w3 = (CW - 2 * 16) / 3
-    s.box(X0, y + 12, w3, 72, "Mike's Picks", ["queued URLs, PDFs, pasted text"], chip=f["helper"],
+    w4 = (CW - 3 * 16) / 4
+    s.box(X0, y + 12, w4, 72, "Mike's Picks", ["queued URLs and pasted text", "(PDFs: local runs only)"],
           stage="picks")
-    s.box(X0 + w3 + 16, y + 12, w3, 72, "Officeholder + CEO facts",
-          ["live Wikidata → S3 cache → fallback", "added to every writer prompt"], kind="guard")
-    s.box(X0 + 2 * (w3 + 16), y + 12, w3, 72, "Dates + market calendar",
+    s.box(X0 + w4 + 16, y + 12, w4, 72, "Trending check",
+          ["drops topics no article backs"], chip=f["gpt"], kind="guard")
+    s.box(X0 + 2 * (w4 + 16), y + 12, w4, 72, "Officeholder + CEO facts",
+          ["Wikidata → S3 cache → fallback", "in writer and scorer prompts"], kind="guard")
+    s.box(X0 + 3 * (w4 + 16), y + 12, w4, 72, "Dates + market calendar",
           ["publish time on every article", "computed NYSE trading days"], kind="guard")
     flow(y + h, "articles + picks + facts → every writer prompt")
     y += h + GAP
@@ -274,28 +285,31 @@ def pipeline() -> str:
     y += h + GAP
 
     # Steps 8b–8d — check
-    h = 196
+    h = 206
     s.band(y, h, "STEPS 8b–8d", "Check")
-    cw = 300
-    c1 = s.box(X0, y + 12, cw, 82, "Critic scorer", ["grades each section 1–10"], chip=f["critic"],
-               stage="critic")
+    cw, r1h = 300, 92
+    s.box(X0, y + 12, cw, r1h, "8b · Critic scorer", ["grades each section 1–10"], chip=f["critic"],
+          stage="critic")
     c2x = X0 + cw + 120
-    c2 = s.box(c2x, y + 12, cw, 82, "Section patcher", ["rewrites a weak section once,", "keeps source links"],
-               chip=f["writer"])
-    s.arrow([(X0 + cw + 1, y + 53), (c2x - 1, y + 53)], f"score < {f['weak']}", X0 + cw + 60, y + 47, "middle")
-    s.text(X0 + cw + 60, y + 70, "NY Sports: never", 11, "amber", "middle")
-    s.text(X0 + cw + 60, y + 84, "auto-patched", 11, "amber", "middle")
+    s.box(c2x, y + 12, cw, r1h, "Section patcher", ["rewrites a weak section once,", "keeps source links"],
+          chip=f["writer"])
+    my = y + 12 + r1h / 2
+    s.arrow([(X0 + cw + 1, my), (c2x - 1, my)], f"score < {f['weak']}", X0 + cw + 60, my - 6, "middle")
+    s.text(X0 + cw + 60, my + 17, "NY Sports: never", 11, "amber", "middle")
+    s.text(X0 + cw + 60, my + 31, "auto-patched", 11, "amber", "middle")
     c3x = c2x + cw + 20
-    s.box(c3x, y + 12, X1 - c3x, 82, "Stale-title fix", ["deterministic rewrite, no LLM:",
-                                                          '"former President X" → "President X"'],
-          kind="guard")
-    half = (CW - 16) / 2
-    s.box(X0, y + 106, half, 78, "Grounding check", ["every non-sports sentence vs today's articles",
+    s.box(c3x, y + 12, X1 - c3x, r1h, "NY Sports fact-checker",
+          ["NY Sports HTML + [JESSE] lines;", "logs a WARNING, never patches"],
+          chip=f["helper"], kind="dash")
+    half = (CW - 60) / 2
+    g2y = y + 12 + r1h + 12
+    s.box(X0, g2y, half, 78, "8c · Grounding check", ["every non-sports sentence vs today's articles",
                                                      "logs [Grounding] UNSUPPORTED, rewrites nothing"],
           chip=f["scorer"], kind="dash", stage="grounding_check")
-    s.box(X0 + half + 16, y + 106, half, 78, "NY Sports fact-checker",
-          ["NY Sports HTML + [JESSE] lines vs articles", "logs a WARNING, never patches"],
-          chip=f["helper"], kind="dash")
+    s.arrow([(X0 + half + 1, g2y + 39), (X0 + half + 59, g2y + 39)], "then", X0 + half + 30, g2y + 33, "middle")
+    s.box(X0 + half + 60, g2y, half, 78, "8d · Stale-title fix",
+          ["deterministic rewrite of the HTML + both scripts:", '"former President X" → "President X"'],
+          kind="guard")
     flow(y + h, "checked HTML + scripts")
     y += h + GAP
 
@@ -305,10 +319,10 @@ def pipeline() -> str:
     a1 = s.box(X0, y + 12, 330, 72, "ElevenLabs · 3 voices", ["previous line sent as context;",
                                                             "only faulty turns are re-rendered"], stage="audio")
     a2x = X0 + 330 + 60
-    s.box(a2x, y + 12, 300, 72, "Audio QA + master", ["stray sounds · words · voice · pauses,", "then CBR 128 kbps at −16 LUFS"])
+    s.box(a2x, y + 12, 300, 72, "Audio QA + master", ["stray sounds · words · voice · pauses,", "then CBR 128 kbps at −16 LUFS"], chip=f["stt"])
     s.arrow([(X0 + 331, y + 48), (a2x - 1, y + 48)], "segments", X0 + 360, y + 42, "middle")
     s.box(a2x + 320, y + 12, X1 - (a2x + 320), 72, "OpenAI TTS fallback",
-          ["tts-1-hd, single voice", "used only if ElevenLabs fails"])
+          ["tts-1-hd reads the single-host", "script, only if ElevenLabs fails"])
     flow(y + h, "episode MP3")
     y += h + GAP
 
@@ -316,7 +330,8 @@ def pipeline() -> str:
     h = 96
     s.band(y, h, "STEP 10", "Deliver")
     s.box(X0, y + 12, 400, 72, "Publish to S3 → CloudFront",
-          ["episode JSON + MP3, manifest.json, feed.xml", "(feed.xml no-cache) → mikecast.io, Apple, Spotify"], stage="deliver")
+          ["episode JSON + MP3, manifest.json, feed.xml", "(no-cache), model-written episode description"],
+          chip=f["gpt"], stage="deliver")
     s.box(X0 + 416, y + 12, 280, 72, "Gmail email", ["HTML briefing + audio", "to the personal inbox"])
     s.box(X0 + 712, y + 12, X1 - (X0 + 712), 72, "Resend newsletter", ["broadcast to confirmed", "subscribers"])
     flow(y + h, "episode URL · every send (email, newsletter, X, IG) fires once per date")
@@ -363,23 +378,24 @@ def aws() -> str:
 
     # Deploy
     h = 108
-    s.band(y, h, "ON PUSH TO MAIN", "Deploy")
-    n, gx = 6, 14
+    s.band(y, h, "ON EVERY CHANGE", "Deploy")
+    n, gx = 7, 20
     bw = (CW - (n - 1) * gx) / n
     steps = [
-        ("GitHub", ["push to main", "(*.md-only: skipped)"]),
-        ("Test job", ["pytest crew/tests/", "+ doc and diagram sync"]),
-        ("Build job", ["docker build", "python:3.11 + ffmpeg"]),
-        ("Amazon ECR", ["mikecast:<commit sha>", "+ :latest"]),
-        ("ECS task def", ["new revision: only", "the image changes"]),
-        ("Scheduler update", ["mikecast-daily → new", "task-def revision"]),
+        ("Pull request", ["ruff + full tests", "pip-audit report"]),
+        ("Push to main", ["starts a deploy", "(not if *.md only)"]),
+        ("Test job", ["pytest crew/tests/", "+ docs in sync"]),
+        ("AWS sign-in", ["GitHub OIDC role,", "no stored key"]),
+        ("Build → ECR", ["pinned lockfile;", "<sha> + latest"]),
+        ("ECS task def", ["new revision: only", "image changes"]),
+        ("Schedule", ["mikecast-daily", "→ new revision"]),
     ]
     dep = []
     for i, (t, sub) in enumerate(steps):
         dep.append(s.box(X0 + i * (bw + gx), y + 14, bw, 80, t, sub))
     for (x1, y1, w1, h1), (x2, *_ ) in zip(dep, dep[1:]):
         s.arrow([(x1 + w1 + 1, y1 + h1 / 2), (x2 - 1, y1 + h1 / 2)])
-    ecr = dep[3]
+    ecr = dep[4]
     y += h + GAP
 
     # Run + serve
@@ -388,23 +404,26 @@ def aws() -> str:
     r1, r2, bh = y + 18, y + 120, 82
     sch = s.box(col[0], r1, col_w, bh, "EventBridge Scheduler",
                 [f["schedule"].replace("`", "").rsplit(" ", 1)[0], f["schedule"].rsplit(" ", 1)[1]])
-    ssm = s.box(col[0], r2, col_w, bh, "SSM Parameter Store", ["API keys + creds as", "task-def secrets"])
+    ssm = s.box(col[0], r2, col_w, bh, "SSM Parameter Store", ["API keys, creds, email", "addresses"])
     task = s.box(col[1], r1, col_w, r2 + bh - r1, "ECS Fargate task",
-                 ["mikecast_briefing.py", "~20 min, then exits", "", "ephemeral disk: all", "state lives in S3"])
+                 ["mikecast_briefing.py", "1 vCPU · 4 GB · ~15 min", "", "ephemeral disk: all", "state lives in S3", "",
+                  "special.yml also runs it", "for one-off episodes"])
     s.arrow([(col[0] + col_w + 1, r1 + 30), (col[1] - 1, r1 + 30)], "starts", col[0] + col_w + col_g / 2, r1 + 24, "middle")
     s.arrow([(col[0] + col_w + 1, r2 + 40), (col[1] - 1, r2 + 40)], "secrets", col[0] + col_w + col_g / 2, r2 + 34, "middle")
     ex, ey, ew = ecr[0] + ecr[2] / 2, ecr[1] + ecr[3], col[1] + col_w * 0.7
     s.arrow([(ex, ey + 1), (ex, y - 8), (ew, y - 8), (ew, r1 - 1)], "pulls image", ew + 8, y + 12)
-    s3 = s.box(col[2], r1, col_w, bh, "S3 · mikecast-io-data", ["episode JSON, MP3,", "manifest.json, feed.xml"])
-    cf = s.box(col[3], r1, col_w, bh, "CloudFront", ["mikecast.io", "(Route 53 alias)"])
+    s3 = s.box(col[2], r1, col_w, bh, "S3 · mikecast-io-data", ["episodes, MP3s, feed.xml", "history, picks, send log"])
+    cf = s.box(col[3], r1, col_w, bh, "CloudFront", ["mikecast.io (Route 53)", "function adds index.html"])
     ls = s.box(col[4], r1, col_w, bh, "Listeners", ["browsers · Apple Podcasts", "Spotify (poll feed.xml)"])
-    s.arrow([(col[1] + col_w + 1, r1 + 30), (col[2] - 1, r1 + 30)], "writes", col[1] + col_w + col_g / 2, r1 + 24, "middle")
+    s.arrow([(col[1] + col_w + 1, r1 + 30), (col[2] - 1, r1 + 30)], "reads +", col[1] + col_w + col_g / 2, r1 + 24, "middle")
+    s.text(col[1] + col_w + col_g / 2, r1 + 45, "writes", 11, "lbl", "middle")
     s.arrow([(col[2] + col_w + 1, r1 + 30), (col[3] - 1, r1 + 30)], "origin", col[2] + col_w + col_g / 2, r1 + 24, "middle")
     s.arrow([(col[3] + col_w + 1, r1 + 30), (col[4] - 1, r1 + 30)], "serves", col[3] + col_w + col_g / 2, r1 + 24, "middle")
     exw = X1 - col[2]
     s.box(col[2], r2, exw, bh, "External APIs (HTTPS, public egress)",
-          ["News: NYT, RSS, Google News, ESPN\tLLMs: Anthropic, OpenAI, xAI",
-           "TTS: ElevenLabs, OpenAI\tSend: Gmail SMTP, Resend, X, Instagram"])
+          ["News: NYT, RSS, Google News, HN, Reddit, ESPN\tLLMs: Anthropic, OpenAI, xAI",
+           "Facts: Wikidata\tAudio: ElevenLabs, OpenAI TTS + whisper",
+           "Send: Gmail SMTP, Resend, X, Instagram"])
     s.arrow([(col[1] + col_w + 1, r2 + 40), (col[2] - 1, r2 + 40)], "calls", col[1] + col_w + col_g / 2, r2 + 34, "middle")
     y += h + GAP
 
@@ -414,18 +433,20 @@ def aws() -> str:
     o = y + 14
     dd = s.box(col[0], o, col_w, 80, "Datadog", ["traces, metrics, logs", "(no-op w/o DD_API_KEY)"])
     lg = s.box(col[1], o, col_w, 80, "CloudWatch Logs", ["/ecs/mikecast"])
-    al = s.box(col[2], o, col_w, 80, "Alarm MikeCastErrors", ["≥3 ERROR lines", "in 1 hour"])
-    sn = s.box(col[3], o, col_w, 80, "SNS mikecast-alerts", ["email to Mike"])
+    al = s.box(col[2], o, col_w, 80, "Alarm mikecast-errors", ["≥3 ERROR lines", "in 1 hour"])
+    sn = s.box(col[3], o, col_w, 80, "SNS mikecast-alerts", ["email alert"])
     tx = task[0] + task[2] / 2
     s.arrow([(tx, task[1] + task[3] + 1), (tx, o - 1)], "stdout logs", tx + 8, task[1] + task[3] + 18)
     s.arrow([(task[0] + 30, task[1] + task[3] + 1), (task[0] + 30, o - 14), (col[0] + col_w / 2, o - 14),
-             (col[0] + col_w / 2, o - 1)], "OTLP traces + metrics", col[0] + 12, o - 20)
+             (col[0] + col_w / 2, o - 1)], "traces + metrics", col[0] + 12, o - 20)
     s.arrow([(col[1] + col_w + 1, o + 40), (col[2] - 1, o + 40)], "filter", col[1] + col_w + col_g / 2, o + 34, "middle")
     s.arrow([(col[2] + col_w + 1, o + 40), (col[3] - 1, o + 40)], "notifies", col[2] + col_w + col_g / 2, o + 34, "middle")
     s.arrow([(col[1] - 1, o + 62), (col[0] + col_w + 1, o + 62)], "forwarder", col[0] + col_w + col_g / 2, o + 76, "middle")
-    s.text(col[4], o + 30, "No dashboards to watch:", 11.5, "s")
-    s.text(col[4], o + 46, "a failed run pages by email,", 11.5, "s")
-    s.text(col[4], o + 62, "Datadog is for digging in.", 11.5, "s")
+    s.text(col[4], o + 30, "Catches logged errors only:", 11.5, "s")
+    s.text(col[4], o + 46, "a task that never starts,", 11.5, "s")
+    s.text(col[4], o + 62, "or is killed, sends nothing.", 11.5, "s")
+    # Drop this line once the log filter matches and the topic has a subscriber.
+    s.text(col[4], o + 78, "Not delivering yet (Jan 2027).", 11.5, "amber")
     y += h + GAP
 
     # Signup
@@ -438,8 +459,8 @@ def aws() -> str:
         s.box(col[2], o, col_w, 80, "Lambda", ["mikecast-newsletter-signup", "HMAC-signed 24h token"]),
         s.box(col[3], o, col_w, 80, "Resend", ["confirm email, then", "add to audience"]),
     ]
-    for (x1, y1, w1, h1), (x2, *_ ) in zip(su, su[1:]):
-        s.arrow([(x1 + w1 + 1, y1 + 40), (x2 - 1, y1 + 40)])
+    for (x1, y1, w1, h1), (x2, *_ ), lab in zip(su, su[1:], ("HTTPS", "invokes", "calls")):
+        s.arrow([(x1 + w1 + 1, y1 + 40), (x2 - 1, y1 + 40)], lab, x1 + w1 + col_g / 2, y1 + 34, "middle")
     s.text(col[4], o + 30, "Lambda Function URLs are", 11.5, "s")
     s.text(col[4], o + 46, "blocked in this account,", 11.5, "s")
     s.text(col[4], o + 62, "hence API Gateway.", 11.5, "s")
