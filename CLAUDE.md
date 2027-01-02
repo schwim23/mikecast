@@ -181,8 +181,8 @@ Generated from source — edit the code, then run `python scripts/gen_docs.py`. 
 ```
 data/
   YYYY-MM-DD.json          — full episode data
-  MikeCast_YYYY-MM-DD.mp3        — OpenAI TTS audio (fallback)
-  MikeCast_3voice_YYYY-MM-DD.mp3 — ElevenLabs 3-voice audio (preferred)
+  MikeCast_YYYY-MM-DD.mp3        — OpenAI TTS audio (fallback; git-ignored, prod copy in S3)
+  MikeCast_3voice_YYYY-MM-DD.mp3 — ElevenLabs 3-voice audio (preferred; git-ignored, prod copy in S3)
   manifest.json            — list of all available dates
   feed.xml                 — RSS 2.0 podcast feed
 briefing_history.json      — rolling 7-day dedup history

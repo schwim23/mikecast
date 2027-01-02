@@ -10,3 +10,8 @@ SOCIAL_SETUP.md
 eval/fixtures/live/
 eval/out/
 eval/daily_eval.log
+
+# Episode audio/video: production writes it to S3 (mc_deliver.py). Local runs
+# still write it to data/, but it isn't committed.
+data/*.mp3
+data/*.mp4
