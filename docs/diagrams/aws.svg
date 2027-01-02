@@ -137,9 +137,12 @@
 <text x="904" y="498" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="lbl" text-anchor="middle">notifies</text>
 <path d="M427,526 L373,526" class="edge" marker-end="url(#ah)"/>
 <text x="400" y="540" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="lbl" text-anchor="middle">forwarder</text>
-<text x="1184" y="494" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">Catches logged errors only:</text>
-<text x="1184" y="510" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">a task that never starts,</text>
-<text x="1184" y="526" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">or is killed, sends nothing.</text>
+<rect x="1184" y="464" width="196" height="80" rx="8" class="box"/>
+<text x="1196" y="485" font-size="13" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="t" text-anchor="start">Episode watchdog</text>
+<text x="1196" y="502" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">Lambda, 7:15 AM ET: is</text>
+<text x="1196" y="517" font-size="11.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="s" text-anchor="start">today&#x27;s episode in S3?</text>
+<path d="M1183,504 L1129,504" class="edge" marker-end="url(#ah)"/>
+<text x="1156" y="498" font-size="11" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="lbl" text-anchor="middle">if not</text>
 <rect x="12" y="580" width="1376" height="108" rx="12" class="band"/>
 <text x="28" y="606" font-size="10.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="k" text-anchor="start">ON DEMAND</text>
 <text x="28" y="625" font-size="15" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" class="h" text-anchor="start">Newsletter signup</text>

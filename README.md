@@ -323,11 +323,12 @@ mikecast/
 ├── style.css                 # mikecast.io dashboard styles
 ├── assets/                   # Static assets (fonts for video ad generation)
 ├── lambda/
-│   └── newsletter_signup/    # Signup/confirm Lambda (behind api.mikecast.io) between the form and Resend
-│       ├── handler.py        # POST /signup + GET /confirm (HMAC double opt-in)
-│       ├── requirements.txt  # resend (boto3 is in the Lambda runtime)
-│       ├── deploy.sh         # pip install -t build/, zip, update-function-code
-│       └── README.md         # IAM role, env vars, setup steps
+│   ├── newsletter_signup/    # Signup/confirm Lambda (behind api.mikecast.io) between the form and Resend
+│   │   ├── handler.py        # POST /signup + GET /confirm (HMAC double opt-in)
+│   │   ├── requirements.txt  # resend (boto3 is in the Lambda runtime)
+│   │   ├── deploy.sh         # pip install -t build/, zip, update-function-code
+│   │   └── README.md         # IAM role, env vars, setup steps
+│   └── episode_watchdog/     # 7:15 AM ET check that emails when today's episode isn't live (own deploy.sh)
 ├── dashboard/                # Local dashboard SPA (served by server.py)
 │   ├── index.html
 │   ├── style.css
@@ -541,7 +542,7 @@ The pipeline runs on **AWS ECS Fargate** — the only production environment.
 - **Website**: CloudFront serves `mikecast.io` from the S3 bucket
 - **Secrets**: every API key/credential lives in SSM Parameter Store and is injected via the task definition's `secrets`; the email addresses `GMAIL_FROM` and `GMAIL_TO` are stored there too. `S3_BUCKET`, `SOCIAL_MEDIA_KIND`, `RESEND_FROM`, `RESEND_REPLY_TO`, `CLOUDFRONT_DIST_ID` are plain `environment` entries. The code has no defaults for the addresses or the CloudFront id, and `deploy.yml` refuses to deploy when the task definition lacks `GMAIL_FROM`, `GMAIL_TO` or `CLOUDFRONT_DIST_ID`. The workflow looks up the AWS account id at deploy time instead of keeping it in the YAML
 - **Observability**: CloudWatch Logs (`/ecs/mikecast`, forwarded to Datadog by a Lambda) + Datadog traces/metrics when `DD_API_KEY` is set
-- **Alerts**: the `mikecast-errors` alarm emails through SNS after 3 `[ERROR]` or `[CRITICAL]` log lines in an hour. It only sees logged errors, so a task that never starts or is killed sends nothing
+- **Alerts**: the `mikecast-errors` alarm emails through SNS after 3 `[ERROR]` or `[CRITICAL]` log lines in an hour. It only sees logged errors, so a separate Lambda, `mikecast-episode-watchdog` (`lambda/episode_watchdog/`), checks S3 at 7:15 AM ET and emails if today's episode, its audio or its feed entry is missing
 
 ### Deploying code changes
 

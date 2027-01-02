@@ -442,9 +442,8 @@ def aws() -> str:
     s.arrow([(col[1] + col_w + 1, o + 40), (col[2] - 1, o + 40)], "filter", col[1] + col_w + col_g / 2, o + 34, "middle")
     s.arrow([(col[2] + col_w + 1, o + 40), (col[3] - 1, o + 40)], "notifies", col[2] + col_w + col_g / 2, o + 34, "middle")
     s.arrow([(col[1] - 1, o + 62), (col[0] + col_w + 1, o + 62)], "forwarder", col[0] + col_w + col_g / 2, o + 76, "middle")
-    s.text(col[4], o + 30, "Catches logged errors only:", 11.5, "s")
-    s.text(col[4], o + 46, "a task that never starts,", 11.5, "s")
-    s.text(col[4], o + 62, "or is killed, sends nothing.", 11.5, "s")
+    s.box(col[4], o, col_w, 80, "Episode watchdog", ["Lambda, 7:15 AM ET: is", "today's episode in S3?"])
+    s.arrow([(col[4] - 1, o + 40), (col[3] + col_w + 1, o + 40)], "if not", col[3] + col_w + col_g / 2, o + 34, "middle")
     y += h + GAP
 
     # Signup
