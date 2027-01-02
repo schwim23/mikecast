@@ -296,6 +296,9 @@ mikecast/
 ├── run_mikecast.sh           # LEGACY local cron wrapper (disabled; production runs on ECS)
 ├── Dockerfile                # python:3.11-slim + ffmpeg; installs requirements.lock; ENTRYPOINT mikecast_briefing.py
 ├── .github/workflows/deploy.yml  # CI/CD: pytest gate → ECR → ECS task def → Scheduler (skips *.md-only pushes)
+├── .github/workflows/ci.yml      # PR gate: ruff + pytest on every pull request; pip-audit report (not blocking yet)
+├── .github/dependabot.yml    # Weekly PRs bumping the commit-pinned GitHub Actions
+├── ruff.toml                 # Lint rules for CI: syntax errors and undefined names only
 ├── scripts/gen_docs.py       # Regenerates the code-derived tables in README.md + CLAUDE.md (DOCS_SYNC_PLAN.md)
 ├── scripts/make_diagrams.py  # Generates docs/diagrams/*.svg (README diagrams) from code
 ├── .githooks/pre-push        # Refuses a push whose docs/diagrams are stale (enable: git config core.hooksPath .githooks)

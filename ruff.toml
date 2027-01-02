@@ -1,0 +1,8 @@
+# Blocking lint in .github/workflows/ci.yml. Kept to errors that break code at
+# runtime: syntax errors (E9), invalid comparisons (F63), misplaced statements (F7)
+# and undefined names (F82). Widen once the codebase is cleaned up for more.
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]
