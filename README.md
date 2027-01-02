@@ -294,7 +294,7 @@ mikecast/
 ├── mikes_picks_ingest.py     # CLI to queue URLs, PDFs, or text into Mike's Picks
 ├── server.py                 # Flask server for local dashboard with /api/manifest
 ├── run_mikecast.sh           # LEGACY local cron wrapper (disabled; production runs on ECS)
-├── Dockerfile                # python:3.11-slim + ffmpeg; ENTRYPOINT mikecast_briefing.py
+├── Dockerfile                # python:3.11-slim + ffmpeg; installs requirements.lock; ENTRYPOINT mikecast_briefing.py
 ├── .github/workflows/deploy.yml  # CI/CD: pytest gate → ECR → ECS task def → Scheduler (skips *.md-only pushes)
 ├── scripts/gen_docs.py       # Regenerates the code-derived tables in README.md + CLAUDE.md (DOCS_SYNC_PLAN.md)
 ├── scripts/make_diagrams.py  # Generates docs/diagrams/*.svg (README diagrams) from code
@@ -302,7 +302,8 @@ mikecast/
 ├── docs/diagrams/            # pipeline.svg + aws.svg — generated, don't hand-edit
 ├── mikes_picks.json          # Queue for user-submitted content
 ├── briefing_history.json     # Rolling 7-day history of processed articles
-├── requirements.txt          # Python dependencies
+├── requirements.txt          # Direct Python dependencies (the lock is generated from this)
+├── requirements.lock         # Exact versions of every package; what the Docker image and CI install
 ├── CLAUDE.md                 # Claude Code context and operating constraints
 ├── index.html                # mikecast.io entry point (S3 + CloudFront) (briefing + email signup + social follow icons)
 ├── subscribe.html            # Dedicated newsletter landing page
@@ -384,6 +385,8 @@ sudo apt install -y python3.12-venv python3-pip poppler-utils
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install flask  # for local dashboard server
+# or, for the exact versions production runs (Linux x86_64):
+# .venv/bin/pip install -r requirements.lock
 ```
 
 ### 4. Set Environment Variables
