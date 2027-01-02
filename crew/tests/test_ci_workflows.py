@@ -25,7 +25,7 @@ def test_every_action_is_pinned_to_a_commit_sha():
 def test_ci_gates_pull_requests_with_ruff_and_the_tests():
     ci = (ROOT / ".github/workflows/ci.yml").read_text()
     assert "pull_request:" in ci
-    assert "pip install -r requirements.lock" in ci
+    assert "pip install --no-deps -r requirements.lock" in ci
     assert "ruff check ." in ci
     assert "python -m pytest crew/tests/" in ci
 

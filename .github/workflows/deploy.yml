@@ -48,7 +48,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements.lock
+        run: pip install --no-deps -r requirements.lock
 
       - name: Run test suite
         run: python -m pytest crew/tests/ -v

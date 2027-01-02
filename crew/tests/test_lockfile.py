@@ -57,11 +57,19 @@ def test_lock_keeps_the_exact_pins_from_requirements_txt():
 
 def test_dockerfile_installs_from_the_lock():
     dockerfile = (ROOT / "Dockerfile").read_text()
-    assert "pip install --no-cache-dir -r requirements.lock" in dockerfile
+    assert "pip install --no-cache-dir --no-deps -r requirements.lock" in dockerfile
     assert "-r requirements.txt" not in dockerfile
 
 
 def test_ci_installs_from_the_lock():
     workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
-    assert "pip install -r requirements.lock" in workflow
+    assert "pip install --no-deps -r requirements.lock" in workflow
     assert "pip install -r requirements.txt" not in workflow
+
+
+def test_lock_keeps_the_patched_pillow():
+    # moviepy asks for pillow<12, so a lock generated without
+    # requirements-overrides.txt silently falls back to the vulnerable 11.3.
+    assert "pillow>=13.1" in (ROOT / "requirements-overrides.txt").read_text()
+    major, minor = (int(p) for p in _locked()["pillow"].split(".")[:2])
+    assert (major, minor) >= (13, 1)

@@ -29,7 +29,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install -r requirements.lock ruff==0.17.8
+        run: pip install --no-deps -r requirements.lock ruff==0.17.8
 
       # Rules in ruff.toml: syntax errors and undefined names only, so it blocks
       # real breakage without a repo-wide style cleanup first.

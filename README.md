@@ -307,6 +307,7 @@ mikecast/
 ├── briefing_history.json     # Rolling 7-day history of processed articles
 ├── requirements.txt          # Direct Python dependencies (the lock is generated from this)
 ├── requirements.lock         # Exact versions of every package; what the Docker image and CI install
+├── requirements-overrides.txt  # Versions forced past a package's upper bound in the lock (pillow)
 ├── CLAUDE.md                 # Claude Code context and operating constraints
 ├── index.html                # mikecast.io entry point (S3 + CloudFront) (briefing + email signup + social follow icons)
 ├── subscribe.html            # Dedicated newsletter landing page
@@ -389,7 +390,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/pip install flask  # for local dashboard server
 # or, for the exact versions production runs (Linux x86_64):
-# .venv/bin/pip install -r requirements.lock
+# .venv/bin/pip install --no-deps -r requirements.lock
 ```
 
 ### 4. Set Environment Variables

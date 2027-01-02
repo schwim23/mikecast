@@ -1,0 +1,5 @@
+# Versions forced past another package's upper bound when generating requirements.lock.
+# moviepy 2.2.1 (the newest release) asks for pillow<12, which has known security
+# advisories. Reel + card rendering is checked on this version. Drop this file once
+# moviepy allows pillow 13.
+pillow>=13.1
