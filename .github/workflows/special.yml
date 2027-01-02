@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write  # OIDC sign-in to AWS
 
 concurrency:
   group: mikecast-special
@@ -28,16 +29,23 @@ jobs:
     steps:
       - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a  # v4.3.1
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # GitHub OIDC: short-lived credentials for this run, no stored access key.
+          # The role trusts only this repo's main branch (see README, Deployment).
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
 
       - name: Run on ECS
         env:
           STEP: ${{ inputs.step }}
+          SUBNET_ID: ${{ vars.MIKECAST_SUBNET_ID }}
+          SECURITY_GROUP_ID: ${{ vars.MIKECAST_SECURITY_GROUP_ID }}
           SEND_AT: ${{ inputs.send_at }}
         run: |
           set -euo pipefail
+          if [ -z "$SUBNET_ID" ] || [ -z "$SECURITY_GROUP_ID" ]; then
+            echo "::error::Set the MIKECAST_SUBNET_ID and MIKECAST_SECURITY_GROUP_ID repo variables, then rerun."
+            exit 1
+          fi
           case "$STEP" in
             render-test)    ARGS='["--special","render","--test"]' ;;
             render)         ARGS='["--special","render"]' ;;
@@ -58,7 +66,7 @@ jobs:
           OVERRIDES=$(jq -cn --argjson c "$ARGS" '{containerOverrides:[{name:"mikecast",command:$c}]}')
           TASK=$(aws ecs run-task --cluster mikecast --task-definition mikecast \
             --launch-type FARGATE --count 1 --overrides "$OVERRIDES" \
-            --network-configuration 'awsvpcConfiguration={subnets=[subnet-086fe88cca1a9de84],securityGroups=[sg-0b075c1eea308976b],assignPublicIp=ENABLED}' \
+            --network-configuration "awsvpcConfiguration={subnets=[$SUBNET_ID],securityGroups=[$SECURITY_GROUP_ID],assignPublicIp=ENABLED}" \
             --query 'tasks[0].taskArn' --output text)
           echo "Task: $TASK"
           for _ in $(seq 160); do

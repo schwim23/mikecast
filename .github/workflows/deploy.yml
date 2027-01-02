@@ -29,6 +29,9 @@ env:
   ECS_CLUSTER: mikecast
   ECS_TASK_FAMILY: mikecast
   SCHEDULER_NAME: mikecast-daily
+  # Network for the scheduled task: repo variables (Settings > Secrets and variables > Actions).
+  SUBNET_ID: ${{ vars.MIKECAST_SUBNET_ID }}
+  SECURITY_GROUP_ID: ${{ vars.MIKECAST_SECURITY_GROUP_ID }}
 
 jobs:
   test:
@@ -53,6 +56,11 @@ jobs:
   deploy:
     name: Build and Deploy
     needs: test
+    # id-token: write lets the job request the OIDC token that AWS exchanges
+    # for the deploy role's credentials.
+    permissions:
+      id-token: write
+      contents: read
     # workflow_dispatch can be started from any branch; only main ever reaches prod.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -64,8 +72,9 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a  # v4.3.1
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # GitHub OIDC: short-lived credentials for this run, no stored access key.
+          # The role trusts only this repo's main branch (see README, Deployment).
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       # Runs before anything is built or pushed, so a missing value stops the deploy
@@ -75,6 +84,10 @@ jobs:
       - name: Look up the AWS account and check the task definition's settings
         run: |
           set -euo pipefail
+          if [ -z "$SUBNET_ID" ] || [ -z "$SECURITY_GROUP_ID" ]; then
+            echo "::error::Set the MIKECAST_SUBNET_ID and MIKECAST_SECURITY_GROUP_ID repo variables, then rerun."
+            exit 1
+          fi
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           echo "::add-mask::$ACCOUNT_ID"
           echo "AWS_ACCOUNT_ID=$ACCOUNT_ID" >> "$GITHUB_ENV"
@@ -147,8 +160,8 @@ jobs:
                 "LaunchType": "FARGATE",
                 "NetworkConfiguration": {
                   "awsvpcConfiguration": {
-                    "Subnets": ["subnet-086fe88cca1a9de84"],
-                    "SecurityGroups": ["sg-0b075c1eea308976b"],
+                    "Subnets": ["'"$SUBNET_ID"'"],
+                    "SecurityGroups": ["'"$SECURITY_GROUP_ID"'"],
                     "AssignPublicIp": "ENABLED"
                   }
                 }
