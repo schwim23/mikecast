@@ -325,7 +325,7 @@ mikecast/
 │   ├── index.html
 │   ├── style.css
 │   └── app.js
-├── data/                     # Daily JSON files + audio + manifest + RSS + distribution state
+├── data/                     # Daily JSON files + manifest + RSS + distribution state (local audio is git-ignored; prod audio is in S3)
 │   ├── YYYY-MM-DD.json
 │   ├── MikeCast_YYYY-MM-DD.mp3
 │   ├── MikeCast_3voice_YYYY-MM-DD.mp3
