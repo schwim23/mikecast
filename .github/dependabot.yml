@@ -1,0 +1,11 @@
+# Weekly PRs that bump the GitHub Actions in .github/workflows to new release
+# commits (they are pinned by commit SHA). Python packages are pinned in
+# requirements.lock, which Dependabot can't regenerate; the CI audit job reports
+# vulnerable ones instead.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
